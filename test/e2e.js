@@ -191,7 +191,9 @@ function extensionCopy() {
     const badgeText = () => sw.evaluate((id) => chrome.action.getBadgeText({ tabId: id }), tabId);
     await popup.reload();
     await popup.getByRole('button', { name: 'Pause' }).click();
-    await popup.getByText('Paused: nothing is saved on this site.').waitFor();
+    await popup.getByText('Paused on this site').waitFor();
+    assert.ok(!(await popup.locator('h2').allInnerTexts()).some((h) => /false/.test(h)), 'no stray "false" in headings');
+    await popup.screenshot({ path: path.join(os.tmpdir(), 'formstash-paused.png') });
     await page.waitForTimeout(300);
     assert.equal(await badgeText(), '||');
     const before = JSON.stringify(await sessions());

@@ -16,6 +16,13 @@
       h2.bar .ask { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: normal; }
       button.small { padding: 1px 7px; font-size: 12px; font-weight: normal; }
       .head-actions { display: flex; gap: 6px; }
+      #paused { display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+        background: #f59e0b; color: #1c1917; border-bottom: 1px solid #d97706; }
+      #paused[hidden] { display: none; }
+      #paused .sym { font-size: 22px; line-height: 1; }
+      #paused div { flex: 1; font-size: 12px; }
+      #paused strong { font-size: 13px; }
+      #paused button { background: #1c1917; color: #fff; border-color: #1c1917; font-weight: 600; }
       #host { color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       button { font: inherit; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px;
         padding: 3px 9px; cursor: pointer; }
@@ -54,6 +61,11 @@
         <button id="toggle" hidden></button>
       </div>
     </header>
+    <div id="paused" role="status" hidden>
+      <span class="sym">⏸</span>
+      <div><strong>Paused on this site</strong><br />Nothing is saved. Restoring still works.</div>
+      <button id="resume">Resume</button>
+    </div>
     <main id="sessions"></main>
     <p id="note" hidden></p>
     <script src="lib.js"></script>

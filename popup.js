@@ -183,7 +183,6 @@ async function render() {
   toggle.className = enabled ? '' : 'primary';
   const paused = enabled && (await FS.isPaused(origin));
   const pause = $('#pause');
-  pause.hidden = !enabled;
   pause.textContent = paused ? 'Resume' : 'Pause';
   pause.className = paused ? 'primary' : '';
   pause.title = paused
@@ -193,6 +192,10 @@ async function render() {
     await FS.setPaused(origin, !paused);
     render();
   };
+  // Paused is shown as a bar right under the header, with its own Resume.
+  $('#paused').hidden = !paused;
+  pause.hidden = !enabled || paused;
+  $('#resume').onclick = pause.onclick;
   toggle.onclick = async () => {
     if (enabled) await chrome.permissions.remove({ origins: [pattern] });
     else await chrome.permissions.request({ origins: [pattern] });
@@ -216,7 +219,6 @@ async function render() {
   );
 
   if (!enabled) note('Not recording here. Enable to start saving forms on this site.');
-  else if (paused) note('Paused: nothing is saved on this site. Restoring still works.');
   else if (!sessions.length) note('Nothing saved yet. Fill a form and it is saved as you type.');
   else note('');
 }
