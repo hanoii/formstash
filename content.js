@@ -682,6 +682,7 @@
   const ui = (() => {
     let host;
     let msg;
+    let extra;
     let btns;
     function ensure() {
       if (host?.isConnected) return;
@@ -697,16 +698,21 @@
           button { font: inherit; border: 0; border-radius: 6px; padding: 4px 10px; cursor: pointer;
             background: #334155; color: inherit; }
           button:first-child { background: #f59e0b; color: #1e293b; }
+          select { font: inherit; width: 100%; margin-top: 8px; padding: 4px 6px; border-radius: 6px;
+            border: 1px solid #475569; background: #0f172a; color: inherit; }
         </style>
-        <div class="box" role="status"><b>formstash</b> <span class="msg"></span><div class="btns"></div></div>`;
+        <div class="box" role="status"><b>formstash</b> <span class="msg"></span><div class="extra"></div><div class="btns"></div></div>`;
       msg = shadow.querySelector('.msg');
+      extra = shadow.querySelector('.extra');
       btns = shadow.querySelector('.btns');
       root.appendChild(host); // outside <body>, so settle() does not see it change
     }
     return {
-      show(text, buttons = []) {
+      // `more`: an optional element shown between the message and the buttons.
+      show(text, buttons = [], more = null) {
         ensure();
         msg.textContent = text;
+        extra.replaceChildren(...(more ? [more] : []));
         btns.replaceChildren(
           ...buttons.filter(Boolean).map(({ label, on }) => {
             const b = document.createElement('button');
@@ -722,16 +728,45 @@
     };
   })();
 
-  // Offer the latest session saved for this page, e.g. after a reload.
+  // Offer the sessions saved for this page, e.g. after a reload: the newest
+  // preselected, any other one a pick away, bookmarks listed first.
   async function offer() {
-    const latest = (await FS.list(location.origin)).find(
+    const saved = (await FS.list(location.origin)).filter(
       (s) => s.path === location.pathname && s.id !== session.id && FS.fieldCount(s),
     );
-    if (!latest || running) return;
-    ui.show(`Restore the form you filled at ${FS.time(latest.updated)} (${FS.fieldCount(latest)} fields)?`, [
-      { label: 'Restore', on: () => restore(latest.id) },
-      { label: 'Dismiss', on: ui.hide },
-    ]);
+    if (!saved.length || running) return;
+    const describe = (s) => {
+      const what = `${FS.time(s.updated)} · ${FS.fieldCount(s)} fields`;
+      const name = s.meta.starred ? '★ ' + (s.meta.name || what) : what;
+      return name + (s.meta.locked ? ' 🔒' : '');
+    };
+
+    let pick = null;
+    if (saved.length > 1) {
+      pick = document.createElement('select');
+      pick.setAttribute('aria-label', 'Session to restore');
+      const group = (label, list) => {
+        if (!list.length) return;
+        const g = document.createElement('optgroup');
+        g.label = label;
+        for (const s of list) g.append(new Option(describe(s), s.id, false, s.id === saved[0].id));
+        pick.append(g);
+      };
+      group('Bookmarked', saved.filter((s) => s.meta.starred));
+      group('Recent', saved.filter((s) => !s.meta.starred));
+    }
+    const text =
+      saved.length > 1
+        ? `Restore a form you filled on this page? ${saved.length} are saved.`
+        : `Restore the form you filled at ${FS.time(saved[0].updated)} (${FS.fieldCount(saved[0])} fields)?`;
+    ui.show(
+      text,
+      [
+        { label: 'Restore', on: () => restore(pick ? pick.value : saved[0].id) },
+        { label: 'Dismiss', on: ui.hide },
+      ],
+      pick,
+    );
   }
 
   function onMessage(msg, _sender, reply) {
