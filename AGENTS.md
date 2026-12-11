@@ -15,7 +15,18 @@ Chrome extension (Manifest V3), plain JavaScript, no build step. See README.md f
 
 ## Rules
 
-- No site-specific code. A form that does not restore is fixed with a generic method, or documented as a limit.
+### Agnostic first: the most important rule
+
+formstash must work on any site without knowing it. A form that does not record or restore is fixed with a generic method, or documented as a limit in README.md. Never:
+
+- check a hostname, URL, page title or anything else that singles out a site;
+- check for a library or framework: no `jQuery`, `select2` or other globals, no library class names (`.select2-*`, `.daterangepicker`), no per-widget code paths;
+- add a fix that only works because of how one page is built.
+
+Instead, work from what every page shares: the DOM, standard events, form semantics and ARIA (`role`, `aria-*`, `type`), and behave like a person would (type, Tab out, click). A library may be named in a comment only as an example of what a generic method covers. To reproduce a site's problem, copy the behavior into `test/fixture.html` in a generic form; never commit a copy of a site.
+
+### Others
+
 - Restore never clicks on its own a recorded click marked `sends`. When unsure, mark it `sends`.
 - Never store passwords, hidden inputs or card fields. Comparing against them in memory is fine.
 - Test with `npm test` after changing recording or restore.

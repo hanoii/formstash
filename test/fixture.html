@@ -22,7 +22,7 @@ function buildRows(){
   let h='';
   for(let i=1;i<=+qty.textContent;i++) h+='<div><input id="rowName'+i+'" name="rowName"><select id="country'+i+'" name="country"></select></div>';
   rows.innerHTML=h;
-  // options arrive later, by POST, like the real site
+  // options arrive later, by POST, as many sites load lists
   fetch('/countries',{method:'POST'}).then(r=>r.json()).then(list=>{
     for(const s of document.querySelectorAll('select[name=country]'))
       s.innerHTML='<option value="">--</option>'+list.map(c=>'<option value="'+c+'">'+c+'</option>').join('');
