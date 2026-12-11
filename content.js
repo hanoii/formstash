@@ -79,20 +79,27 @@
   // a text field. Some toggles put a new text field in its place instead:
   // that one is excluded by sharing the password field's name or id, or by
   // holding what was typed as the password (compared in memory only).
+  // A text field the page masks itself (CSS text-security) counts as a
+  // password field.
   const wasSecret = new WeakSet();
   const secretNames = new Set(); // 'n:<name>', 'i:<id>'
   const secretValues = new Map(); // password field -> its latest value
-  function noteSecret(el) {
+  // `lookAlike`: a field taken for one by its value. Its own value is not
+  // compared against, so that one wrong guess does not spread to others.
+  function noteSecret(el, lookAlike = false) {
     wasSecret.add(el);
     if (el.name) secretNames.add('n:' + el.name);
     if (el.id) secretNames.add('i:' + el.id);
-    secretValues.set(el, el.value);
+    if (!lookAlike) secretValues.set(el, el.value);
   }
+  const isSecret = (v) => typeof v === 'string' && [...secretValues.values()].some((s) => s.length >= 4 && v === s);
   const holdsSecret = (v) =>
-    typeof v === 'string' && [...secretValues.values()].some((s) => s.length >= 4 && (v === s || (s.length >= 6 && v.includes(s))));
+    isSecret(v) || (typeof v === 'string' && [...secretValues.values()].some((s) => s.length >= 6 && v.includes(s)));
+  const masked = (el) =>
+    (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && (getComputedStyle(el).webkitTextSecurity || 'none') !== 'none';
 
   function eligible(el) {
-    if (el.type === 'password') noteSecret(el);
+    if (el.type === 'password' || masked(el)) noteSecret(el);
     if (wasSecret.has(el)) return false;
     if ((el.name && secretNames.has('n:' + el.name)) || (el.id && secretNames.has('i:' + el.id))) return false;
     if (el.disabled || el.readOnly) return false;
@@ -250,8 +257,10 @@
       if (f.kind === 'file') continue; // recorded by onFileChange
       const v = read(f);
       if (holdsSecret(v?.v)) {
-        delete session.values[k]; // in case it was recorded before it held it
-        session.events = session.events.filter((e) => e.k !== k || !holdsSecret(e.v?.v));
+        // Holding exactly the password, it is the password shown: excluded
+        // from now on, so a correction typed into it is not saved either.
+        if (f.kind === 'text' && isSecret(v.v)) noteSecret(f.els[0], true);
+        seen.delete(k); // recorded afresh if it stops holding it
         continue;
       }
       const json = JSON.stringify(v);
@@ -261,6 +270,24 @@
       if (prev === undefined && isDefault(f)) continue; // first sight, untouched
       recordSet(k, v, f.els[0]);
     }
+    forgetSecrets();
+  }
+
+  // Take back what was recorded before it turned out to be a password: a
+  // field typed into in the clear and then made a password field, or
+  // replaced by one, is no longer among the fields scanned.
+  function forgetSecrets() {
+    if (!secretValues.size) return;
+    const gone = Object.keys(session.values).filter((k) => holdsSecret(session.values[k].v));
+    const kept = session.events.filter((e) => e.t !== 'set' || !(gone.includes(e.k) || holdsSecret(e.v?.v)));
+    if (!gone.length && kept.length === session.events.length) return;
+    for (const k of gone) {
+      delete session.values[k];
+      delete session.labels[k];
+      seen.delete(k);
+    }
+    session.events = kept;
+    touch(); // the saved copy too
   }
 
   let scanTimer;
@@ -452,6 +479,7 @@
 
   let saveTimer;
   let pruned = false;
+  let stored = false; // this session is in storage
   let stopped = false;
 
   // Paused from the popup: keep following the page, save nothing. Resuming
@@ -492,7 +520,13 @@
     if (stopped) return;
     if (!alive()) return teardown();
     if (paused || mode !== 'record') return; // also while not read yet
-    if (!session.events.some((e) => e.t === 'set')) return; // nothing typed yet
+    if (!session.events.some((e) => e.t === 'set')) {
+      // Nothing typed yet. Or all of it was taken back as a password: the
+      // saved copy goes too.
+      if (stored && !locked) chrome.storage.local.remove(FS.PREFIX + session.id).catch(() => {});
+      stored = false;
+      return;
+    }
     if (locked) {
       session.copyOf = session.id;
       session.id = crypto.randomUUID();
@@ -502,6 +536,7 @@
     for (const k of FS.fileKeys(session)) if (heldFiles.has(k)) files[k] = heldFiles.get(k);
     heldFiles.clear(); // the rest were replaced by a later pick
     FS.save(session, files).catch((err) => console.warn('formstash: save failed', err));
+    stored = true;
     if (!pruned) {
       pruned = true;
       FS.prune(session.origin).catch(() => {});

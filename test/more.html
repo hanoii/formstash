@@ -8,6 +8,16 @@
 <!-- Same, the new field with nothing in common with the old one but its value. -->
 <span><input type="password" id="code" placeholder="Code"></span>
 <button type="button" id="swap2" onclick="const t = document.createElement('input'); t.id = 'codeShown'; t.value = code.value; code.replaceWith(t)">Show code</button>
+<!-- Typed in the clear, then made a password field: the same field, or a new
+     one in its place. Hidden until the test shows them: the page stays a short form. -->
+<div id="clearBox" hidden>
+<input id="key1" placeholder="Key">
+<button type="button" id="hide" onclick="key1.type = 'password'">Hide key</button>
+<span><input id="tokenShown" placeholder="Token"></span>
+<button type="button" id="swap3" onclick="const p = document.createElement('input'); p.type = 'password'; p.id = 'token'; p.value = tokenShown.value; tokenShown.replaceWith(p)">Hide token</button>
+<!-- A text field the page masks itself. -->
+<input id="masked" style="-webkit-text-security: disc" placeholder="Answer">
+</div>
 <span id="n">0</span>
 <button type="button" id="inc" onclick="n.textContent = +n.textContent + 1">+</button>
 <!-- Sends only after an unrelated first request: a chain. -->

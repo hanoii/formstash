@@ -6,7 +6,7 @@ formstash is a Chrome extension that saves what you type into web forms and puts
 
 ## What is never stored
 
-Password fields, also once a "show password" button reveals them, and fields named like one (`password`, `pwd`, `senha`). Hidden fields. Card fields (`autocomplete="cc-*"`, or names like `cvv` or `cardNumber`). For a click that sent data, only the request's method and site are kept, never its address.
+Password fields, also once a "show password" button reveals them, text fields a page masks like one, and fields named like one (`password`, `pwd`, `senha`). Hidden fields. Card fields (`autocomplete="cc-*"`, or names like `cvv` or `cardNumber`). For a click that sent data, only the request's method and site are kept, never its address.
 
 > [!WARNING]
 > Keeping passwords out is a best effort, not a guarantee. Some "show password" buttons replace the field with a new one; formstash catches that when the new field shares the old one's name or id, or holds what you typed as the password, but a page could still slip one past it. Saved sessions are plain data in your browser's extension storage. On a shared computer, or for passwords that matter, pause or disable formstash on that site.

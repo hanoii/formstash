@@ -317,8 +317,16 @@ function extensionCopy() {
     const moreSession = async () => (await sessions()).filter((x) => x.path.startsWith('/more')).sort((a, b) => b.updated - a.updated)[0];
     const clicks = async () => (await moreSession()).events.filter((e) => e.t === 'click').map((e) => [e.d.text, e.sends]);
     const SECRET = 'hunter2secret';
-    await more.fill('#who', 'Grace Hopper');
+    // An ordinary field that holds the password typed so far, for a moment.
+    await more.fill('#who', 'hunter2@example.com');
+    await more.waitForTimeout(600);
+    await more.fill('#pw', SECRET.slice(0, 7));
+    await more.waitForTimeout(1300);
     await more.fill('#pw', SECRET);
+    await more.click('#inc'); // something more to save
+    await more.waitForTimeout(1500);
+    assert.equal((await moreSession()).values['id:who']?.v, 'hunter2@example.com', 'a field that held the start of the password for a moment is still saved');
+    await more.fill('#who', 'Grace Hopper');
     await more.click('#eye'); // a "show password" toggle makes it a text field
     await more.click('#check'); // a request with the password in its address
     await more.waitForTimeout(2500);
@@ -335,9 +343,41 @@ function extensionCopy() {
     await more.click('#swap2');
     await more.waitForTimeout(500);
     await more.fill('#pinShown', 'typed-after-the-swap'); // the name ties it to the password
+    await more.fill('#codeShown', CODE.slice(0, -1)); // the shown password, corrected
+    await more.evaluate(() => (document.querySelector('#clearBox').hidden = false));
+    await more.fill('#masked', 'masked-16180339'); // a text field the page masks itself
     await more.waitForTimeout(2000);
-    const stored = await sw.evaluate(async () => JSON.stringify(await chrome.storage.local.get(null)));
-    for (const s of [PIN, CODE, 'typed-after-the-swap']) assert.ok(!stored.includes(s), `${s} is not stored`);
+    const storage = () => sw.evaluate(async () => JSON.stringify(await chrome.storage.local.get(null)));
+    const stored = await storage();
+    for (const s of [PIN, CODE, CODE.slice(0, -1), 'typed-after-the-swap', 'masked-16180339']) assert.ok(!stored.includes(s), `${s} is not stored`);
+    // Typed in the clear and saved, then made a password field (the same
+    // field, or a new one in its place): what was saved is taken back.
+    const KEY = 'key-14142135';
+    const TOKEN = 'token-17320508';
+    await more.fill('#key1', KEY);
+    await more.click('#inc'); // so the timeline holds two values of it
+    await more.fill('#key1', KEY + '-more');
+    await more.fill('#tokenShown', TOKEN);
+    await more.waitForTimeout(1500);
+    const clear = await storage();
+    assert.ok(clear.includes(KEY) && clear.includes(TOKEN), 'saved while in the clear');
+    await more.click('#hide');
+    await more.click('#swap3');
+    await more.waitForTimeout(2500);
+    for (const s of [KEY, TOKEN]) assert.ok(!(await storage()).includes(s), `${s} is taken back`);
+    assert.equal((await moreSession()).values['id:who'].v, 'Grace Hopper', 'the other fields stay');
+    // The same when it was all the page had typed: the saved session goes.
+    const solo = await ctx.newPage();
+    await solo.goto(ORIGIN + '/more?solo');
+    await solo.waitForTimeout(800);
+    await solo.evaluate(() => (document.querySelector('#clearBox').hidden = false));
+    await solo.fill('#key1', KEY);
+    await solo.waitForTimeout(1500);
+    assert.ok((await sessions()).some((x) => x.url.includes('solo')), 'saved while in the clear');
+    await solo.click('#hide');
+    await solo.waitForTimeout(2500);
+    assert.ok(!(await sessions()).some((x) => x.url.includes('solo')), 'a session left with nothing but a password is deleted');
+    await solo.close();
     console.log('ok: a shown password and an address carrying it are not stored');
 
     await more.click('#chain'); // sends after an unrelated first request
