@@ -83,8 +83,12 @@ function render() {
 }
 
 // Suggest mode: on, it asks Chrome for access to all sites; off, it gives
-// that access back (the sites enabled one by one keep theirs).
+// that access back. A site enabled while it was on never got access of its
+// own (all sites covered it), so turning it off asks for the enabled sites'
+// access in the same click. Chrome only grants what is not covered yet,
+// hence all-sites access goes first.
 const ALL_SITES = ['http://*/*', 'https://*/*'];
+let enabledSites = []; // read ahead: a click allows a permission prompt only briefly
 $('#suggest').onchange = async (e) => {
   if (e.target.checked) {
     await FS.setSuggest(true); // first, so the new access finds it on
@@ -92,12 +96,20 @@ $('#suggest').onchange = async (e) => {
   } else {
     await FS.setSuggest(false);
     await chrome.permissions.remove({ origins: ALL_SITES }).catch(() => {});
+    const want = enabledSites.map((o) => o + '/*');
+    const kept = want.length && (await chrome.permissions.request({ origins: want }).catch(() => false));
+    // Sites disabled while suggest was on still hold their own access.
+    const { origins = [] } = await chrome.permissions.getAll();
+    const stale = origins.filter((p) => FS.originOf(p) && !want.includes(p));
+    if (stale.length) await chrome.permissions.remove({ origins: stale }).catch(() => {});
+    if (want.length && !kept) note('Your enabled sites no longer have access, so formstash is not recording there. Enable them again from the popup or below.');
   }
   render();
 };
 
 async function drawSettings() {
   $('#suggest').checked = await FS.suggestOn();
+  enabledSites = await FS.sites();
   const never = await FS.never();
   $('#never').replaceChildren(
     ...(never.length ? [el('span', {}, 'Never suggested on:')] : []),
