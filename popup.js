@@ -1,5 +1,7 @@
 const $ = (s) => document.querySelector(s);
-const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+// `?tab=<id>` aims the popup at another tab, for tests opening it as a page.
+const tabParam = Number(new URLSearchParams(location.search).get('tab'));
+const [tab] = tabParam ? [await chrome.tabs.get(tabParam)] : await chrome.tabs.query({ active: true, currentWindow: true });
 
 let origin = null;
 try {
@@ -13,13 +15,13 @@ function note(text) {
   $('#note').textContent = text || '';
 }
 
-function button(label, on, primary) {
-  const b = document.createElement('button');
-  b.textContent = label;
-  if (primary) b.className = 'primary';
-  b.addEventListener('click', on);
-  return b;
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter((c) => c != null && c !== false));
+  return node;
 }
+
+const button = (label, onclick, props = {}) => el('button', { textContent: label, onclick, ...props });
 
 // Make sure the content script runs in the tab, e.g. one opened before the
 // site was enabled.
@@ -30,6 +32,111 @@ async function ensureContent() {
     const res = await chrome.runtime.sendMessage({ fs: 'inject', tabId: tab.id });
     if (!res?.ok) throw new Error(res?.error || 'could not start on this page');
   }
+}
+
+// The session the page in this tab is recording right now, if any.
+async function liveId() {
+  try {
+    return (await chrome.tabs.sendMessage(tab.id, { fs: 'current' }))?.id;
+  } catch {
+    return null;
+  }
+}
+
+function sessionItem(s, { enabled, live }) {
+  const { starred, locked, name } = s.meta;
+  const clicks = s.events.filter((e) => e.t === 'click').length;
+  const summary = `${FS.time(s.updated)} · ${FS.fieldCount(s)} fields, ${clicks} clicks`;
+  const li = el('li', { className: locked ? 'locked' : '' });
+
+  // A bookmark's title is its name, edited in place; otherwise the summary.
+  let title;
+  if (starred) {
+    let timer;
+    title = el('input', {
+      className: 'name',
+      placeholder: 'Name this bookmark',
+      value: name || '',
+      oninput: (e) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => FS.setMeta(s.id, { name: e.target.value.trim() }), 300);
+      },
+    });
+  } else {
+    title = el('span', { className: 'when', title: s.url }, summary);
+  }
+
+  const top = el(
+    'div',
+    { className: 'top' },
+    button(starred ? '★' : '☆', () => FS.setMeta(s.id, { starred: !starred }).then(render), {
+      className: 'icon star',
+      title: starred ? 'Remove bookmark' : 'Bookmark: keep it and give it a name',
+    }),
+    title,
+    button('🔒', () => FS.setMeta(s.id, { locked: !locked }).then(render), {
+      className: 'icon lock' + (locked ? ' on' : ''),
+      title: locked
+        ? 'Locked: never changed or deleted. Restoring it makes a new session. Click to unlock.'
+        : 'Lock: keep it exactly as it is',
+    }),
+  );
+
+  const live_ = s.id === live && el('span', { className: 'live', textContent: '● recording now' });
+  const where = s.path + (s.title ? ' · ' + s.title : '');
+  const meta = el('div', { className: 'meta', title: s.url }, starred ? summary + ' · ' + where : where, live_);
+
+  const actions = el('div', { className: 'actions' });
+  const showActions = () =>
+    actions.replaceChildren(
+      ...[
+        enabled &&
+          button(
+            'Restore',
+            async () => {
+              try {
+                await ensureContent();
+                await chrome.tabs.sendMessage(tab.id, { fs: 'restore', id: s.id });
+                window.close();
+              } catch (err) {
+                note('Could not restore: ' + err.message);
+              }
+            },
+            { className: 'primary' },
+          ),
+        button('Copy JSON', async () => {
+          await navigator.clipboard.writeText(JSON.stringify(s, null, 2));
+          note('Copied.');
+        }),
+        button('Delete', confirmDelete, {
+          disabled: Boolean(locked),
+          title: locked ? 'Unlock it to delete it' : '',
+        }),
+      ].filter(Boolean),
+    );
+  function confirmDelete() {
+    actions.replaceChildren(
+      el('span', { className: 'ask', textContent: 'Delete this session?' }),
+      button(
+        'Delete',
+        async () => {
+          try {
+            await FS.remove(s.id);
+            render();
+          } catch (err) {
+            note(err.message);
+            showActions();
+          }
+        },
+        { className: 'danger' },
+      ),
+      button('Cancel', showActions),
+    );
+  }
+  showActions();
+
+  li.append(top, meta, actions);
+  return li;
 }
 
 async function render() {
@@ -51,42 +158,17 @@ async function render() {
   };
 
   const sessions = await FS.list(origin);
-  const list = $('#list');
-  list.replaceChildren();
-  for (const s of sessions) {
-    const li = document.createElement('li');
-    const steps = s.events.filter((e) => e.t === 'click').length;
-    li.innerHTML = '<div class="when"></div><div class="meta"></div><div class="actions"></div>';
-    li.querySelector('.when').textContent = `${FS.time(s.updated)} · ${FS.fieldCount(s)} fields, ${steps} clicks`;
-    li.querySelector('.meta').textContent = s.path + (s.title ? ' · ' + s.title : '');
-    li.querySelector('.meta').title = s.url;
-    const actions = [
-      enabled &&
-        button(
-          'Restore',
-          async () => {
-            try {
-              await ensureContent();
-              await chrome.tabs.sendMessage(tab.id, { fs: 'restore', id: s.id });
-              window.close();
-            } catch (err) {
-              note('Could not restore: ' + err.message);
-            }
-          },
-          true,
-        ),
-      button('Copy JSON', async () => {
-        await navigator.clipboard.writeText(JSON.stringify(s, null, 2));
-        note('Copied.');
-      }),
-      button('Delete', async () => {
-        await FS.remove(s.id);
-        render();
-      }),
-    ];
-    li.querySelector('.actions').append(...actions.filter(Boolean));
-    list.append(li);
-  }
+  const live = enabled ? await liveId() : null;
+  const starred = sessions.filter((s) => s.meta.starred);
+  const recent = sessions.filter((s) => !s.meta.starred);
+  const section = (title, list) =>
+    list.length && [el('h2', { textContent: title }), el('ul', {}, ...list.map((s) => sessionItem(s, { enabled, live })))];
+
+  $('#sessions').replaceChildren(
+    ...[section('Bookmarked', starred), section(starred.length ? 'Recent' : '', recent)].flat().filter(Boolean),
+  );
+  // A lone "Recent" list needs no heading.
+  for (const h of document.querySelectorAll('h2')) if (!h.textContent) h.remove();
 
   if (!enabled) note('Not recording here. Enable to start saving forms on this site.');
   else if (!sessions.length) note('Nothing saved yet. Fill a form and it is saved as you type.');

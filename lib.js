@@ -1,8 +1,13 @@
 // Session storage shared by the content script and the popup.
 // `var` so that injecting the script twice into one page does not throw.
+//
+// A session is stored under `fs:s:<id>` and written only by the page that
+// records it. What the user sets on it (bookmark, name, lock) is stored apart,
+// under `fs:m:<id>`, so the recorder's saves never overwrite it.
 var FS = {
   PREFIX: 'fs:s:',
-  KEEP: 20,
+  META: 'fs:m:',
+  KEEP: 20, // unprotected sessions kept per site
 
   async save(session) {
     await chrome.storage.local.set({ [FS.PREFIX + session.id]: session });
@@ -13,20 +18,35 @@ var FS = {
     return (await chrome.storage.local.get(key))[key];
   },
 
+  // Sessions newest first, each with its `meta`: { starred, name, locked }.
   async list(origin) {
     const all = await chrome.storage.local.get(null);
     return Object.entries(all)
       .filter(([k, s]) => k.startsWith(FS.PREFIX) && (!origin || s.origin === origin))
-      .map(([, s]) => s)
+      .map(([, s]) => ({ ...s, meta: all[FS.META + s.id] || {} }))
       .sort((a, b) => b.updated - a.updated);
   },
 
-  async remove(id) {
-    await chrome.storage.local.remove(FS.PREFIX + id);
+  async getMeta(id) {
+    const key = FS.META + id;
+    return (await chrome.storage.local.get(key))[key] || {};
   },
 
+  async setMeta(id, patch) {
+    const meta = { ...(await FS.getMeta(id)), ...patch };
+    await chrome.storage.local.set({ [FS.META + id]: meta });
+    return meta;
+  },
+
+  async remove(id) {
+    if ((await FS.getMeta(id)).locked) throw new Error('This session is locked. Unlock it to delete it.');
+    await chrome.storage.local.remove([FS.PREFIX + id, FS.META + id]);
+  },
+
+  // Bookmarked and locked sessions are never pruned.
   async prune(origin) {
-    const old = (await FS.list(origin)).slice(FS.KEEP).map((s) => FS.PREFIX + s.id);
+    const loose = (await FS.list(origin)).filter((s) => !s.meta.starred && !s.meta.locked);
+    const old = loose.slice(FS.KEEP).flatMap((s) => [FS.PREFIX + s.id, FS.META + s.id]);
     if (old.length) await chrome.storage.local.remove(old);
   },
 

@@ -4,18 +4,36 @@
     <meta charset="utf-8" />
     <title>formstash</title>
     <style>
-      body { width: 340px; margin: 0; font: 13px/1.4 system-ui, sans-serif; color: #0f172a; }
+      body { width: 360px; margin: 0; font: 13px/1.4 system-ui, sans-serif; color: #0f172a; }
       header { display: flex; align-items: center; justify-content: space-between; gap: 8px;
         padding: 10px 12px; border-bottom: 1px solid #e2e8f0; }
       h1 { font-size: 14px; margin: 0; }
+      h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #64748b;
+        margin: 0; padding: 8px 12px 4px; background: #f8fafc; border-bottom: 1px solid #f1f5f9; }
       #host { color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       button { font: inherit; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px;
         padding: 3px 9px; cursor: pointer; }
+      button:disabled { opacity: .45; cursor: default; }
       button.primary { background: #f59e0b; border-color: #f59e0b; }
-      ul { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow-y: auto; }
+      button.danger { background: #dc2626; border-color: #dc2626; color: #fff; }
+      button.icon { border: 0; background: none; padding: 0 2px; font-size: 15px; line-height: 1; }
+      .star { color: #f59e0b; }
+      main { max-height: 480px; overflow-y: auto; }
+      ul { list-style: none; margin: 0; padding: 0; }
       li { padding: 8px 12px; border-bottom: 1px solid #f1f5f9; }
+      li.locked { background: #fffbeb; }
+      .top { display: flex; align-items: center; gap: 6px; }
+      .when { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .live { font-size: 11px; color: #16a34a; margin-left: 4px; }
+      .name { flex: 1; min-width: 0; font: inherit; font-weight: 600; padding: 2px 6px;
+        border: 1px solid transparent; border-radius: 6px; background: transparent; }
+      .name:hover, .name:focus { border-color: #cbd5e1; background: #fff; outline: none; }
+      .lock { opacity: .25; filter: grayscale(1); }
+      .lock:hover { opacity: .6; }
+      .lock.on { opacity: 1; filter: none; }
       .meta { color: #64748b; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .actions { display: flex; gap: 6px; margin-top: 6px; }
+      .actions { display: flex; gap: 6px; margin-top: 6px; align-items: center; }
+      .ask { color: #b91c1c; margin-right: auto; }
       p { margin: 12px; color: #64748b; }
     </style>
   </head>
@@ -27,7 +45,7 @@
       </div>
       <button id="toggle" hidden></button>
     </header>
-    <ul id="list"></ul>
+    <main id="sessions"></main>
     <p id="note" hidden></p>
     <script src="lib.js"></script>
     <script type="module" src="popup.js"></script>

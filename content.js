@@ -308,6 +308,12 @@
     if (!alive()) return teardown();
     if (!session.events.some((e) => e.t === 'set')) return; // nothing typed yet
     try {
+      // Locked from the popup while still recording: leave it as it is and
+      // go on in a copy.
+      if ((await FS.getMeta(session.id)).locked) {
+        session.copyOf = session.id;
+        session.id = crypto.randomUUID();
+      }
       await FS.save(session);
       if (!pruned) {
         pruned = true;
@@ -730,6 +736,7 @@
 
   function onMessage(msg, _sender, reply) {
     if (msg?.fs === 'ping') reply({ ok: true });
+    if (msg?.fs === 'current') reply({ id: session.id });
     if (msg?.fs === 'disabled' && msg.origins?.includes(location.origin + '/*')) {
       saveNow().finally(teardown); // keep what was typed so far, record nothing more
       ui.hide();
