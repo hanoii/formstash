@@ -76,6 +76,8 @@ async function tell(origins, msg) {
 }
 
 async function inject(tabId) {
+  // Chrome waits for the page to finish loading before running these, so
+  // the hook always sees a started page and reports joining late.
   await chrome.scripting.executeScript({ target: { tabId }, files: ['hook.js'], world: 'MAIN' });
   await chrome.scripting.executeScript({ target: { tabId }, files: ['lib.js', 'content.js'] });
 }
@@ -124,7 +126,9 @@ async function start() {
   await chrome.storage.session.set({ started: true });
   await initSites();
   await sync();
-  FS.migrateFiles().catch((err) => console.warn('formstash: moving files failed', err));
+  FS.migrateFiles()
+    .then(FS.sweepFiles)
+    .catch((err) => console.warn('formstash: tidying files failed', err));
   await reach(await scope(), 1500);
 }
 start();

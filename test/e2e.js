@@ -19,6 +19,11 @@ const server = http.createServer((req, res) => {
   if (req.url === '/countries') return setTimeout(() => res.end(JSON.stringify(['AR', 'BR', 'UY'])), 400);
   if (req.url === '/validate' || req.url === '/api') return setTimeout(() => res.end('{}'), 300);
   if (req.url.startsWith('/check')) return res.end('{}');
+  // A page still loading: its end comes 2 seconds later.
+  if (req.url === '/loading') {
+    res.write('<!doctype html><title>loading</title><body>start');
+    return setTimeout(() => res.end('<p>end</p>'), 2000);
+  }
   if (req.url.startsWith('/slow')) return setTimeout(() => res.end('<title>done</title>away'), 2000);
   if (req.url.startsWith('/more')) {
     res.setHeader('content-type', 'text/html; charset=utf-8');
@@ -475,6 +480,21 @@ function extensionCopy() {
     assert.equal(await sug.getByRole('button', { name: 'Record this site' }).count(), 0, 'still not asked');
     console.log('ok: never on this site is kept, listed, and survives enabling');
 
+    // Added by hand to a page still loading, the hook knows it came late
+    // (Chrome holds the injection until the page has loaded).
+    const loading = await ctx.newPage();
+    const loaded = loading.goto(THIRD + '/loading');
+    await loading.waitForTimeout(500);
+    const loadingTab = await sw.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0]?.id, THIRD + '/loading');
+    assert.equal(await sw.evaluate((id) => inject(id).then(() => 'ok'), loadingTab), 'ok');
+    await loaded;
+    assert.equal(await loading.evaluate(() => document.documentElement.dataset.fsHook), 'late');
+    await loading.close();
+    console.log('ok: a hook added to a page still loading reports joining late');
+
+    // A file no session holds is deleted when the extension starts.
+    await sw.evaluate(() => chrome.storage.local.set({ 'fs:f:orphan-test': 'data:,' }));
+
     // Turned off and on again, formstash comes back to tabs already open.
     const extensions = await ctx.newPage();
     await extensions.goto('chrome://extensions');
@@ -487,7 +507,12 @@ function extensionCopy() {
     await page.waitForTimeout(3000);
     const back = await sw2.evaluate((id) => chrome.tabs.sendMessage(id, { fs: 'ping' }, { frameId: 0 }).catch((e) => e.message), tabId);
     assert.equal(back?.ok, true, 'formstash runs again in the open tab');
-    console.log('ok: turned off and on, formstash returns to open tabs');
+    const filesLeft = await sw2.evaluate(async () => Object.keys(await chrome.storage.local.get(null)).filter((k) => k.startsWith('fs:f:')));
+    assert.ok(!filesLeft.includes('fs:f:orphan-test'), 'the loose file is deleted');
+    const kept = await sw2.evaluate(async () => (await chrome.storage.local.get(null)));
+    const heldKeys = Object.values(kept).filter((s) => s?.events).flatMap((s) => Object.values(s.values).flatMap((v) => (v?.files || []).map((f) => 'fs:f:' + f.ref)));
+    assert.ok(heldKeys.length && heldKeys.every((k) => filesLeft.includes(k)), 'files sessions hold are kept');
+    console.log('ok: turned off and on, formstash returns to open tabs and tidies files');
   } finally {
     await ctx.close();
     server.close();

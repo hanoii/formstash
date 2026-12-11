@@ -150,6 +150,18 @@ var FS = {
 
   // ------------------------------------------------------------ deleting
 
+  // Delete file bytes no session holds (a file replaced by a later pick, or
+  // left by an older version). Keys are read before sessions: a file is
+  // written together with its session, so a file seen first has its
+  // session by the time sessions are read.
+  async sweepFiles() {
+    const files = (await FS.keys()).filter((k) => k.startsWith(FS.FILE));
+    if (!files.length) return;
+    const held = new Set((await FS.list()).flatMap(FS.fileKeys));
+    const loose = files.filter((k) => !held.has(k));
+    if (loose.length) await chrome.storage.local.remove(loose);
+  },
+
   // Delete sessions, but not the files that a session left behind still
   // holds: a locked session and the copy made from it share theirs.
   async drop(gone) {
