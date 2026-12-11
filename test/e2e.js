@@ -124,6 +124,8 @@ function extensionCopy() {
         const all = await chrome.storage.local.get(null);
         return Object.entries(all).filter(([k]) => k.startsWith('fs:s:')).map(([, s]) => s);
       });
+    const typedFilter = (await sessions()).some((x) => Object.values(x.values).some((v) => v.v === 'Arg'));
+    assert.ok(!typedFilter, "a widget's filter box is not saved");
     const live = (await sessions()).sort((a, b) => b.updated - a.updated)[0];
     await sw.evaluate((id) => chrome.storage.local.set({ ['fs:m:' + id]: { locked: true } }), live.id);
     await page.fill('#name', 'Changed after lock');

@@ -68,6 +68,11 @@
     const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
     if (ac.includes('cc-') || ac.includes('password')) return false;
     if (SENSITIVE.test(el.name || '') || SENSITIVE.test(el.id || '')) return false;
+    // A widget's own filter box (select2, Choices, tom-select): typing there
+    // only narrows a list, and what is picked is saved in the field it serves.
+    // It exists only while the list is open, so restore could not find it.
+    const filter = el.type === 'search' || el.getAttribute('role') === 'searchbox' || el.getAttribute('aria-autocomplete') === 'list';
+    if (el.tagName === 'INPUT' && filter && !el.name && !el.id) return false;
     return true;
   }
 
@@ -723,8 +728,10 @@
       return !f || JSON.stringify(read(f)) !== JSON.stringify(src.values[k]);
     });
     if (really.length) console.info('formstash: not restored', really);
+    // Named as the page labels them; clicks as their button reads.
+    const names = really.map((k) => (k.startsWith('click: ') ? k : src.labels?.[k] || k.replace(/^\w+:/, '')));
     const head = run.stop ? 'Restore stopped.' : 'Restore finished.';
-    const tail = really.length ? ` ${really.length} could not be restored (listed in the console).` : '';
+    const tail = really.length ? ` Not restored: ${names.map((n) => `“${n}”`).join(', ')}.` : '';
     ui.show(`${head} ${filled} fields filled.${tail}`, [{ label: 'Close', on: ui.hide }]);
   }
 
