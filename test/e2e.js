@@ -63,6 +63,8 @@ function extensionCopy() {
   const ext = extensionCopy();
   const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'formstash-profile-')), {
     executablePath: process.env.CHROME || undefined,
+    // Playwright's headless shell can't run extensions; the full build can.
+    channel: process.env.CHROME ? undefined : 'chromium',
     headless: true,
     args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
   });
