@@ -81,10 +81,10 @@ var FS = {
       await chrome.storage.local.set({ [key]: list });
     });
   },
-  async setSite(origin, on) {
-    if (on) await FS._toggle(FS.NEVER, origin, false);
-    return FS._toggle(FS.SITES, origin, on);
-  },
+  // Independent of the never list: that one is only about being asked on a
+  // site that is not enabled, and stays as it is when the site is enabled
+  // or disabled.
+  setSite: (origin, on) => FS._toggle(FS.SITES, origin, on),
   setNever: (origin, on) => FS._toggle(FS.NEVER, origin, on),
 
   async suggestOn() {

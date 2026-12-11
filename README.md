@@ -48,7 +48,7 @@ Turn this on at the top of the **All saved sessions** page if you'd rather not e
 
 - **Record this site** enables the site and saves everything from the moment the page loaded, the clicks you made included.
 - **Not now** hides the question for this page.
-- **Never on this site** stops asking there. The sessions page lists those sites, and you can undo it from there.
+- **Never on this site** stops asking there. The sessions page lists those sites, and you can undo it from there. Enabling or disabling the site leaves this choice as it is: an enabled site records either way, and once disabled it stays unasked.
 
 Turning it off gives back the access to all sites. Sites you enabled one by one keep theirs.
 

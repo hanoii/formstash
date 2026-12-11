@@ -421,7 +421,32 @@ function extensionCopy() {
     assert.ok(await manage.locator('#suggest').isChecked());
     await manage.getByText('Never suggested on:').waitFor();
     assert.ok(await manage.locator('.chip', { hasText: `localhost:${PORT + 1}` }).isVisible());
-    console.log('ok: never on this site is kept and listed');
+    // Enabling the site records there and keeps the never choice; disabled
+    // again, it is still not asked.
+    await sw.evaluate(async (o) => {
+      const list = (await chrome.storage.local.get('fs:sites'))['fs:sites'];
+      if (!list.includes(o)) list.push(o);
+      await chrome.storage.local.set({ 'fs:sites': list });
+    }, THIRD);
+    await new Promise((r) => setTimeout(r, 800));
+    await sug.reload();
+    await sug.waitForTimeout(800);
+    await sug.fill('#name', 'Recorded while enabled');
+    await sug.waitForTimeout(1500);
+    const newest = (await fromSite(THIRD)).sort((a, b) => b.updated - a.updated)[0];
+    assert.equal(newest?.values['id:name'].v, 'Recorded while enabled');
+    assert.ok((await sw.evaluate(() => chrome.storage.local.get('fs:never')))['fs:never'].includes(THIRD), 'never kept');
+    await sw.evaluate(async (o) => {
+      const list = (await chrome.storage.local.get('fs:sites'))['fs:sites'].filter((x) => x !== o);
+      await chrome.storage.local.set({ 'fs:sites': list });
+    }, THIRD);
+    await new Promise((r) => setTimeout(r, 800));
+    await sug.reload();
+    await sug.waitForTimeout(800);
+    await sug.fill('#name', 'Disabled again');
+    await sug.waitForTimeout(1500);
+    assert.equal(await sug.getByRole('button', { name: 'Record this site' }).count(), 0, 'still not asked');
+    console.log('ok: never on this site is kept, listed, and survives enabling');
 
     // Turned off and on again, formstash comes back to tabs already open.
     const extensions = await ctx.newPage();

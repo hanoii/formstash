@@ -17,7 +17,10 @@ async function scope() {
   const { origins: granted = [] } = await chrome.permissions.getAll();
   if (await FS.suggestOn()) {
     const matches = granted.filter((o) => /^(https?|\*):\/\//.test(o) || o === '<all_urls>');
-    return { matches, exclude: (await FS.never()).map((o) => o + '/*') };
+    // Turned-down sites are left out, unless enabled: those still record.
+    const sites = await FS.sites();
+    const exclude = (await FS.never()).filter((o) => !sites.includes(o)).map((o) => o + '/*');
+    return { matches, exclude };
   }
   const matches = [];
   for (const o of await FS.sites()) {
