@@ -67,7 +67,8 @@ async function siteSection(origin, sessions, live) {
       {
         live: live.has(s.id) ? s.id : null,
         details: true,
-        restore: enabled ? () => openAndRestore(s) : null,
+        // Not the one a tab is recording: its values are already there.
+        restore: enabled && !live.has(s.id) ? () => openAndRestore(s) : null,
         restoreLabel: 'Open and restore',
         restoreTitle: 'Open ' + s.url + ' in a new tab and restore this session there',
       },

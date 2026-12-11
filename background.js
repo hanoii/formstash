@@ -6,7 +6,11 @@ const SCRIPTS = (matches) => [
   { id: 'fs-content', matches, js: ['lib.js', 'content.js'], runAt: 'document_idle' },
 ];
 
-async function sync() {
+// One at a time: two permission changes close together would otherwise
+// register the same script ids twice.
+let syncing = Promise.resolve();
+const sync = () => (syncing = syncing.then(syncNow, syncNow));
+async function syncNow() {
   const { origins = [] } = await chrome.permissions.getAll();
   const matches = origins.filter((o) => /^https?:/.test(o));
   const ids = (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id);
@@ -19,7 +23,7 @@ async function inject(tabId) {
   await chrome.scripting.executeScript({ target: { tabId }, files: ['lib.js', 'content.js'] });
 }
 
-importScripts('icons.js');
+importScripts('icons.js', 'lib.js');
 
 // The toolbar icon shows the state of each tab: a red record dot where
 // formstash is recording, an amber pause where the site is paused, a hollow
@@ -66,6 +70,7 @@ async function start() {
   if ((await chrome.storage.session.get('started')).started) return;
   await chrome.storage.session.set({ started: true });
   await sync();
+  FS.migrateFiles().catch((err) => console.warn('formstash: moving files failed', err));
   const { origins = [] } = await chrome.permissions.getAll();
   const matches = origins.filter((o) => /^https?:/.test(o));
   if (!matches.length) return;
@@ -81,11 +86,14 @@ async function start() {
 start();
 chrome.permissions.onRemoved.addListener(async ({ origins = [] }) => {
   await sync();
-  // Stop recording in open tabs of the disabled sites, without reloading them.
+  // Stop recording in open tabs no longer covered, without reloading them.
+  // Each tab checks itself against what is still granted: access may have
+  // come from a wider grant (a wildcard, all sites) than its own site.
   if (!origins.length) return;
+  const { origins: remaining = [] } = await chrome.permissions.getAll();
   for (const tab of await chrome.tabs.query({})) {
     chrome.tabs
-      .sendMessage(tab.id, { fs: 'disabled', origins })
+      .sendMessage(tab.id, { fs: 'disabled', remaining })
       .then((res) => res?.stopped && setState(tab.id, false))
       .catch(() => {});
   }

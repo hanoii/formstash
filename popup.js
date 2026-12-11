@@ -20,12 +20,9 @@ function note(text) {
 // Make sure the content script runs in the tab, e.g. one opened before the
 // site was enabled.
 async function ensureContent() {
-  try {
-    await chrome.tabs.sendMessage(tab.id, { fs: 'ping' });
-  } catch {
-    const res = await chrome.runtime.sendMessage({ fs: 'inject', tabId: tab.id });
-    if (!res?.ok) throw new Error(res?.error || 'could not start on this page');
-  }
+  if ((await FS.askTab(tab.id, { fs: 'ping' }))?.ok) return;
+  const res = await chrome.runtime.sendMessage({ fs: 'inject', tabId: tab.id });
+  if (!res?.ok) throw new Error(res?.error || 'could not start on this page');
 }
 
 // The session the page in this tab is recording right now, if any.
@@ -92,7 +89,7 @@ async function render() {
   const starred = sessions.filter((s) => s.meta.starred);
   const recent = sessions.filter((s) => !s.meta.starred);
   const section = (heading, list) =>
-    list.length && [heading, el('ul', {}, ...list.map((s) => sessionItem(s, { live, restore: enabled && restore(s) }, ctx)))];
+    list.length && [heading, el('ul', {}, ...list.map((s) => sessionItem(s, { live, restore: enabled && s.id !== live && restore(s) }, ctx)))];
 
   $('#sessions').replaceChildren(
     ...[

@@ -26,6 +26,9 @@
     return '[binary]'; // Blob, ArrayBuffer, stream: unknown, treated as data
   }
 
+  // Each request is announced at its start (`formstash:request`: id, method,
+  // URL, body text) and at its end (`formstash:done`: id).
+  let nextId = 0;
   function start(method, url, body) {
     pending++;
     total++;
@@ -34,15 +37,25 @@
     try {
       b = bodyText(body);
     } catch {}
+    const i = ++nextId;
     document.dispatchEvent(
       new CustomEvent('formstash:request', {
-        detail: JSON.stringify({ m: String(method || 'GET').toUpperCase(), u: String(url), b: b.slice(0, 500000) }),
+        detail: JSON.stringify({ i, m: String(method || 'GET').toUpperCase(), u: String(url), b: b.slice(0, 500000) }),
       }),
     );
+    return i;
   }
-  const end = () => {
+  const end = (i) => {
     pending = Math.max(0, pending - 1);
     publish();
+    document.dispatchEvent(new CustomEvent('formstash:done', { detail: String(i) }));
+  };
+  const once = (i) => {
+    let done = false;
+    return () => {
+      if (!done) end(i);
+      done = true;
+    };
   };
 
   const open = XMLHttpRequest.prototype.open;
@@ -52,12 +65,12 @@
   };
   const send = XMLHttpRequest.prototype.send;
   XMLHttpRequest.prototype.send = function (body) {
-    start(this.__fs?.method, this.__fs?.url, body);
-    this.addEventListener('loadend', end, { once: true });
+    const done = once(start(this.__fs?.method, this.__fs?.url, body));
+    this.addEventListener('loadend', done, { once: true });
     try {
       return send.call(this, body);
     } catch (err) {
-      end();
+      done();
       throw err;
     }
   };
@@ -66,8 +79,35 @@
   window.fetch = function (input, init) {
     const req = input instanceof Request ? input : null;
     const reqBody = req && !/^(GET|HEAD)$/i.test(req.method) ? '[binary]' : null; // a Request's body can't be read synchronously
-    start(init?.method || req?.method, req ? req.url : input, init?.body ?? reqBody);
-    return fetch.call(this, input, init).finally(end);
+    const done = once(start(init?.method || req?.method, req ? req.url : input, init?.body ?? reqBody));
+    try {
+      return fetch.call(this, input, init).finally(done);
+    } catch (err) {
+      done();
+      throw err;
+    }
+  };
+
+  // Other ways a page sends data: beacons, WebSocket messages, and a form
+  // submitted from script (no submit event), say into an iframe or new tab.
+  const beacon = navigator.sendBeacon;
+  if (beacon) {
+    navigator.sendBeacon = function (url, data) {
+      end(start('POST', url, data));
+      return beacon.apply(this, arguments);
+    };
+  }
+  const wsSend = window.WebSocket?.prototype.send;
+  if (wsSend) {
+    WebSocket.prototype.send = function (data) {
+      end(start('WS', this.url, data));
+      return wsSend.apply(this, arguments);
+    };
+  }
+  const formSubmit = HTMLFormElement.prototype.submit;
+  HTMLFormElement.prototype.submit = function () {
+    end(start(this.method || 'GET', this.action, '[form]'));
+    return formSubmit.apply(this, arguments);
   };
 
   // A Tab on a field, asked for by the content script with a `formstash:tab`
@@ -86,6 +126,9 @@
     true,
   );
 
-  root.dataset.fsHook = '1';
+  // Added to a page that had already started (an open tab, when a site is
+  // enabled or the extension restarts): the page may hold its own copy of
+  // fetch from before, which this does not see. Clicks are then unknown.
+  root.dataset.fsHook = document.readyState === 'loading' ? '1' : 'late';
   publish();
 })();

@@ -7,10 +7,13 @@
 var FS = {
   PREFIX: 'fs:s:',
   META: 'fs:m:',
+  FILE: 'fs:f:', // a saved file's bytes, apart so lists stay small
   KEEP: 20, // unprotected sessions kept per site
 
-  async save(session) {
-    await chrome.storage.local.set({ [FS.PREFIX + session.id]: session });
+  // Writes at once, without awaiting anything first: called while a page is
+  // closing, a write that waits for anything never happens.
+  save(session) {
+    return chrome.storage.local.set({ [FS.PREFIX + session.id]: session });
   },
 
   async get(id) {
@@ -18,9 +21,16 @@ var FS = {
     return (await chrome.storage.local.get(key))[key];
   },
 
+  // Every stored key, without loading what is stored under them.
+  async keys() {
+    if (chrome.storage.local.getKeys) return chrome.storage.local.getKeys();
+    return Object.keys(await chrome.storage.local.get(null));
+  },
+
   // Sessions newest first, each with its `meta`: { starred, name, locked }.
   async list(origin) {
-    const all = await chrome.storage.local.get(null);
+    const keys = (await FS.keys()).filter((k) => k.startsWith(FS.PREFIX) || k.startsWith(FS.META));
+    const all = keys.length ? await chrome.storage.local.get(keys) : {};
     return Object.entries(all)
       .filter(([k, s]) => k.startsWith(FS.PREFIX) && (!origin || s.origin === origin))
       .map(([, s]) => ({ ...s, meta: all[FS.META + s.id] || {} }))
@@ -32,28 +42,81 @@ var FS = {
     return (await chrome.storage.local.get(key))[key] || {};
   },
 
-  async setMeta(id, patch) {
-    const meta = { ...(await FS.getMeta(id)), ...patch };
-    await chrome.storage.local.set({ [FS.META + id]: meta });
-    return meta;
+  // One change at a time, so a name typed while the star is clicked does
+  // not undo the star.
+  _metaQueue: Promise.resolve(),
+  setMeta(id, patch) {
+    const run = FS._metaQueue.then(async () => {
+      const meta = { ...(await FS.getMeta(id)), ...patch };
+      await chrome.storage.local.set({ [FS.META + id]: meta });
+      return meta;
+    });
+    FS._metaQueue = run.catch(() => {});
+    return run;
   },
+
+  // ------------------------------------------------------------ files
+
+  async putFile(data) {
+    const ref = crypto.randomUUID();
+    await chrome.storage.local.set({ [FS.FILE + ref]: data });
+    return ref;
+  },
+
+  // A saved file's data URL: stored apart, or inline in older sessions.
+  async fileData(f) {
+    if (!f.ref) return f.data;
+    const key = FS.FILE + f.ref;
+    return (await chrome.storage.local.get(key))[key];
+  },
+
+  // The keys of the files a session holds, to delete them with it.
+  fileKeys(s) {
+    const out = new Set();
+    const add = (v) => v?.files?.forEach((f) => f.ref && out.add(FS.FILE + f.ref));
+    Object.values(s.values || {}).forEach(add);
+    (s.events || []).forEach((e) => add(e.v));
+    return [...out];
+  },
+
+  // Everything a session leaves in storage.
+  keysOf: (s) => [FS.PREFIX + s.id, FS.META + s.id, ...FS.fileKeys(s)],
+
+  // Older sessions kept file bytes inline: move them apart.
+  async migrateFiles() {
+    for (const s of await FS.list()) {
+      const files = [...Object.values(s.values || {}), ...(s.events || []).map((e) => e.v)]
+        .flatMap((v) => v?.files || [])
+        .filter((f) => f.data && !f.ref);
+      if (!files.length) continue;
+      for (const f of files) {
+        f.ref = await FS.putFile(f.data);
+        delete f.data;
+      }
+      delete s.meta;
+      await FS.save(s);
+    }
+  },
+
+  // ------------------------------------------------------------ deleting
 
   async remove(id) {
     if ((await FS.getMeta(id)).locked) throw new Error('This session is locked. Unlock it to delete it.');
-    await chrome.storage.local.remove([FS.PREFIX + id, FS.META + id]);
+    const s = await FS.get(id);
+    await chrome.storage.local.remove(s ? FS.keysOf(s) : [FS.PREFIX + id, FS.META + id]);
   },
 
   // Delete every session of a site except bookmarked and locked ones.
   async removeLoose(origin) {
     const loose = (await FS.list(origin)).filter((s) => !s.meta.starred && !s.meta.locked);
-    await chrome.storage.local.remove(loose.flatMap((s) => [FS.PREFIX + s.id, FS.META + s.id]));
+    await chrome.storage.local.remove(loose.flatMap(FS.keysOf));
     return loose.length;
   },
 
   // Bookmarked and locked sessions are never pruned.
   async prune(origin) {
     const loose = (await FS.list(origin)).filter((s) => !s.meta.starred && !s.meta.locked);
-    const old = loose.slice(FS.KEEP).flatMap((s) => [FS.PREFIX + s.id, FS.META + s.id]);
+    const old = loose.slice(FS.KEEP).flatMap(FS.keysOf);
     if (old.length) await chrome.storage.local.remove(old);
   },
 

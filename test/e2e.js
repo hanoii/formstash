@@ -13,6 +13,13 @@ let saves = 0;
 
 const server = http.createServer((req, res) => {
   if (req.url === '/countries') return setTimeout(() => res.end(JSON.stringify(['AR', 'BR', 'UY'])), 400);
+  if (req.url === '/validate' || req.url === '/api') return setTimeout(() => res.end('{}'), 300);
+  if (req.url.startsWith('/check')) return res.end('{}');
+  if (req.url.startsWith('/slow')) return setTimeout(() => res.end('<title>done</title>away'), 2000);
+  if (req.url.startsWith('/more')) {
+    res.setHeader('content-type', 'text/html; charset=utf-8');
+    return res.end(fs.readFileSync(path.join(__dirname, 'more.html')));
+  }
   if (req.url === '/save') {
     saves++;
     return res.end('ok');
@@ -30,6 +37,10 @@ function extensionCopy() {
     fs.copyFileSync(path.join(src, f), path.join(dir, f));
   }
   fs.cpSync(path.join(src, 'icons'), path.join(dir, 'icons'), { recursive: true });
+  // The banner's shadow root is closed so pages can't read it; Playwright
+  // can't reach into a closed one, so the test copy opens it.
+  const content = path.join(dir, 'content.js');
+  fs.writeFileSync(content, fs.readFileSync(content, 'utf8').replace("mode: 'closed'", "mode: 'open'"));
   const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json')));
   manifest.host_permissions = [ORIGIN + '/*'];
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
@@ -126,6 +137,8 @@ function extensionCopy() {
       });
     const typedFilter = (await sessions()).some((x) => Object.values(x.values).some((v) => v.v === 'Arg'));
     assert.ok(!typedFilter, "a widget's filter box is not saved");
+    const docValue = (await sessions()).map((x) => x.values['id:doc']).find(Boolean);
+    assert.ok(docValue.files[0].ref && !docValue.files[0].data, 'file bytes are stored apart from the session');
     const live = (await sessions()).sort((a, b) => b.updated - a.updated)[0];
     await sw.evaluate((id) => chrome.storage.local.set({ ['fs:m:' + id]: { locked: true } }), live.id);
     await page.fill('#name', 'Changed after lock');
@@ -141,6 +154,12 @@ function extensionCopy() {
     const extId = new URL(sw.url()).host;
     const popup = await ctx.newPage();
     await popup.goto(`chrome-extension://${extId}/popup.html?tab=${tabId}`);
+    await popup.getByText('recording now').waitFor();
+    assert.equal(
+      await popup.locator('li', { hasText: 'recording now' }).getByRole('button', { name: 'Restore' }).count(),
+      0,
+      'no Restore on the session the page is recording',
+    );
     const lockedItem = popup.locator('li.locked');
     await lockedItem.waitFor();
     assert.ok(await lockedItem.getByRole('button', { name: 'Delete' }).isDisabled());
@@ -268,6 +287,83 @@ function extensionCopy() {
     await popup.goto(`chrome-extension://${extId}/popup.html?tab=${held}`);
     await popup.locator('li').first().waitFor({ timeout: 5000 });
     console.log('ok: a page held by a dialog does not block the popup or the sessions page');
+
+    // More cases, on a second page: secrets, sends detection, guards.
+    const more = await ctx.newPage();
+    await more.goto(ORIGIN + '/more');
+    await more.waitForTimeout(800);
+    const moreSession = async () => (await sessions()).filter((x) => x.path.startsWith('/more')).sort((a, b) => b.updated - a.updated)[0];
+    const clicks = async () => (await moreSession()).events.filter((e) => e.t === 'click').map((e) => [e.d.text, e.sends]);
+    const SECRET = 'hunter2secret';
+    await more.fill('#who', 'Grace Hopper');
+    await more.fill('#pw', SECRET);
+    await more.click('#eye'); // a "show password" toggle makes it a text field
+    await more.click('#check'); // a request with the password in its address
+    await more.waitForTimeout(2500);
+    const everything = await sw.evaluate(async () => JSON.stringify(await chrome.storage.local.get(null)));
+    assert.ok(!everything.includes(SECRET), 'the password is stored nowhere, shown or sent in an address');
+    assert.deepEqual((await clicks()).slice(-2), [['Show', false], ['Check', 'GET to localhost:8765']]);
+    console.log('ok: a shown password and an address carrying it are not stored');
+
+    await more.click('#chain'); // sends after an unrelated first request
+    await more.waitForTimeout(2500);
+    await more.dblclick('#later'); // both clicks of a double click sent
+    await more.waitForTimeout(2500);
+    await more.click('#beacon');
+    await more.waitForTimeout(2000);
+    assert.deepEqual((await clicks()).slice(-4), [
+      ['Next', 'POST to localhost:8765'],
+      ['Go on', 'POST to localhost:8765'],
+      ['Go on', 'POST to localhost:8765'],
+      ['Ping', 'POST to localhost:8765'],
+    ]);
+    await more.click('#away'); // navigates, the next page takes 2 s to come
+    await more.waitForURL(/slow/, { timeout: 10000 });
+    await more.goto(ORIGIN + '/more');
+    const away = (await sessions()).flatMap((x) => x.events).filter((e) => e.d?.text === 'Onward');
+    assert.ok(away.length && away.every((e) => e.sends), 'a click that left the page is marked: ' + JSON.stringify(away));
+    console.log('ok: chained, double-clicked, beacon and navigating sends are all marked');
+
+    // A file too large to keep is recorded as such; a single-page route
+    // change before typing gives the session its path; radio groups of the
+    // same name in two forms are kept apart.
+    await more.waitForTimeout(800);
+    await more.click('#route');
+    await more.setInputFiles('#big', { name: 'big.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(11 * 1024 * 1024) });
+    await more.check('#f2 input[value=m]');
+    await more.waitForTimeout(1500);
+    const routed = await moreSession();
+    assert.equal(routed.path, '/more/step2');
+    assert.deepEqual(routed.values['id:big'], { files: [], tooLarge: ['big.bin'] });
+    assert.deepEqual(routed.values['radio:size:1'], { v: 'm' });
+    assert.equal(routed.values['radio:size:0'], undefined);
+    console.log('ok: too-large file, single-page path and radio groups per form');
+
+    // The banner: page scripts can't press it; a double click restores once.
+    await more.click('#inc');
+    await more.fill('#who', 'Counted once');
+    await more.waitForTimeout(2000);
+    await more.goto(ORIGIN + '/more/step2');
+    const banner = more.getByRole('button', { name: 'Restore' });
+    await banner.waitFor({ timeout: 5000 });
+    await more.evaluate(() => document.querySelector('formstash-ui').shadowRoot.querySelector('button').click());
+    await more.waitForTimeout(1000);
+    assert.equal(await more.inputValue('#who'), '', 'a script click on the banner does nothing');
+    await banner.dblclick();
+    await more.getByText(/Restore finished/).waitFor({ timeout: 20000 });
+    assert.equal(await more.textContent('#n'), '1', 'restored once, not twice');
+    assert.equal(await more.inputValue('#who'), 'Counted once');
+    assert.ok(await more.isChecked('#f2 input[value=m]'));
+    assert.ok(!(await more.isChecked('#f1 input[value=m]')));
+    console.log('ok: banner ignores script clicks, a double click restores once');
+
+    // A session from another page asks before restoring here.
+    const fromRoot = (await sessions()).find((x) => x.path === '/' && Object.keys(x.values).length);
+    const moreTab = await sw.evaluate(async (o) => (await chrome.tabs.query({ url: o + '/more/*' }))[0].id, ORIGIN);
+    await sw.evaluate(([t, id]) => chrome.tabs.sendMessage(t, { fs: 'restore', id }), [moreTab, fromRoot.id]);
+    await more.getByText(/saved on \/, and this page is \/more\/step2/).waitFor({ timeout: 5000 });
+    await more.getByRole('button', { name: 'Cancel' }).click();
+    console.log('ok: a session from another page asks first');
 
     // Turned off and on again, formstash comes back to tabs already open.
     const extensions = await ctx.newPage();

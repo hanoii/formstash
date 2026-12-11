@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><head><meta charset=utf-8><title>More cases</title></head><body>
+<input id="who" placeholder="Name">
+<input type="password" id="pw" placeholder="Password">
+<button type="button" id="eye" onclick="pw.type = pw.type === 'password' ? 'text' : 'password'">Show</button>
+<span id="n">0</span>
+<button type="button" id="inc" onclick="n.textContent = +n.textContent + 1">+</button>
+<!-- Sends only after an unrelated first request: a chain. -->
+<button type="button" id="chain" onclick="fetch('/validate', {method: 'POST'}).then(() => fetch('/api', {method: 'POST', body: JSON.stringify({who: who.value})}))">Next</button>
+<!-- Sends a moment after the click: a double click credits both clicks. -->
+<button type="button" id="later" onclick="setTimeout(() => fetch('/api', {method: 'POST', body: JSON.stringify({who: who.value})}), 300)">Go on</button>
+<button type="button" id="check" onclick="fetch('/check?pw=' + encodeURIComponent(pw.value))">Check</button>
+<button type="button" id="beacon" onclick="navigator.sendBeacon('/api', who.value)">Ping</button>
+<button type="button" id="away" onclick="location.href = '/slow?who=' + encodeURIComponent(who.value)">Onward</button>
+<button type="button" id="route" onclick="history.pushState({}, '', '/more/step2')">Step 2</button>
+<input type="file" id="big">
+<form id="f1"><label><input type="radio" name="size" value="s"> S</label><label><input type="radio" name="size" value="m"> M</label></form>
+<form id="f2"><label><input type="radio" name="size" value="s"> S</label><label><input type="radio" name="size" value="m"> M</label></form>
+</body></html>

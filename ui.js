@@ -26,15 +26,12 @@ export function sessionItem(s, opts, ctx) {
   // A bookmark's title is its name, edited in place; otherwise the summary.
   let title;
   if (starred) {
-    let timer;
+    // Saved on every keystroke: the popup may close at any moment.
     title = el('input', {
       className: 'name',
       placeholder: 'Name this bookmark',
       value: name || '',
-      oninput: (e) => {
-        clearTimeout(timer);
-        timer = setTimeout(() => FS.setMeta(s.id, { name: e.target.value.trim() }), 300);
-      },
+      oninput: (e) => FS.setMeta(s.id, { name: e.target.value.trim() }),
     });
   } else {
     title = el('span', { className: 'when', title: s.url }, summary);
@@ -152,6 +149,7 @@ export function fieldName(s, k) {
 
 export function valueText(v) {
   if (!v) return '';
+  if (v.tooLarge) return `${v.tooLarge.join(', ')} (too large to keep)`;
   if (v.files) return v.files.map((f) => f.name).join(', ') || '(no file)';
   if (v.n) return v.n.map((n) => n.replace(/:\d+$/, '')).join(', ');
   if ('c' in v) return v.c ? '☑ checked' : '☐ not checked';
@@ -184,7 +182,12 @@ function details(s) {
           'li',
           {},
           `Click “${e.d.text || e.d.id || e.d.tag}”`,
-          e.sends && el('span', { className: 'sends', title: String(e.sends) }, ' · sent data: restore asks first'),
+          e.sends &&
+            el(
+              'span',
+              { className: 'sends', title: String(e.sends) },
+              e.sends === 'pending' ? ' · not checked before the page closed: restore asks first' : ' · sent data: restore asks first',
+            ),
         ),
       );
     box.append(

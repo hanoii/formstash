@@ -18,7 +18,7 @@ Recording starts right away, in the tabs you already have open on that site too.
 
 Fill the form as usual. Each page load is a session, saved as you type from the first field you change. When you come back to a page that has saved sessions, a small banner in the corner offers to restore one. If there are several, the newest is preselected and a dropdown lists the rest, bookmarks first. Click **Restore**, and at the end the banner tells you how many fields were filled and names any it could not restore.
 
-Restoring never changes the session it restores from: the page records a new one, with the restored values and whatever you type after.
+Restoring never changes the session it restores from: the page records a new one, with the restored values and whatever you type after. A session restores only on its own site, and asks first when it was saved on another page of it.
 
 The toolbar icon, a small form, shows the state of each tab: a red dot where formstash is recording, an amber pause sign where the site is paused, and a gray form with a hollow circle where it is not enabled.
 
@@ -56,13 +56,15 @@ Every session has the same bookmark, lock, copy and delete controls. **Fields an
 | Rich text editor | A paste event carrying the HTML, which editors handle themselves. If nothing handles it, `insertHTML`. Then the markup outright. |
 | File | The file's bytes are saved and put back with `DataTransfer`. |
 
-**Clicks that send your data are never replayed on their own.** A small script in the page watches XHR and fetch. A click is marked as sending when, within a moment and before your next click, it submitted a form, left the page, or started a request that contains something you typed. Buttons whose text reads like a final step (pay, submit, send, confirm, save, and their Portuguese and Spanish forms) are treated the same way even if no request was seen. Clicks that only load data, like a list of countries fetched by POST, are replayed.
+**Clicks that send your data are never replayed on their own.** A small script in the page watches what it sends: fetch, XHR, beacons, WebSocket messages and forms submitted from script. Each click is watched until a moment after the last request it started has finished. It is marked as sending if, in that time, it submitted a form, left the page, or started a request that contains something you typed, even reformatted (a phone number sent as digits only, a multi-line text sent as JSON). Both clicks of a double click count. Buttons whose text reads like a final step (pay, submit, send, confirm, save, and their Portuguese and Spanish forms) are treated the same way even if no request was seen. When formstash can't tell, it assumes the click sent data: a click still being watched when the page closed, and any click on a page formstash joined after it had loaded (an open tab, when you enable its site). Clicks that only load data, like a list of countries fetched by POST, are replayed.
 
 When a restore reaches a click that sent data, it stops and highlights the button. You can click it yourself, choose **Click it for me**, choose **Continue** to go on without clicking it, or choose **Stop**.
 
 ## What is never stored
 
-Password fields, hidden fields, and card fields (`autocomplete="cc-*"`, or names and ids like `cvv` or `cardNumber`).
+Password fields, also after a "show password" button turns them into text, and fields named like one (`password`, `pwd`, `senha`). Hidden fields. Card fields (`autocomplete="cc-*"`, or names and ids like `cvv`, `cardNumber` or `expMonth`).
+
+When a click is marked as sending, formstash keeps only the request's method and site as the reason, never its address, which may hold what you typed.
 
 To recognize your data in a request, formstash compares it against the values the page holds at that moment, card and password fields included. That happens in memory only.
 
@@ -71,8 +73,9 @@ Everything is kept in the extension's local storage in your browser. Nothing is 
 ## Limits
 
 - Only the top frame of a page is covered. Editors that live in an iframe (TinyMCE in its classic mode) are not covered yet.
-- Disabled and read-only fields are not recorded.
-- Files are kept up to 10 MB per file field. Larger ones are not saved.
+- Disabled and read-only fields are not recorded, nor a search box with no name or id that filters a list (the search inside a select2 dropdown): what you pick there is saved in the field it serves.
+- A click that sends your data only after a pause with no request in between (more than a moment) is not recognized as sending. Neither are values shorter than 3 characters.
+- Files are kept up to 10 MB per file field. Larger ones are not saved, and a restore names the field.
 - Widgets with no real form field behind them (some custom dropdowns), and widgets that accept only trusted keyboard and mouse input, are not restored. They would need real input through `chrome.debugger`, which is planned as an opt-in.
 - Captchas are left to you. Their tokens are single-use anyway.
 - A page that keeps a request open forever (long polling) makes each restore step wait out its 6 second limit.
