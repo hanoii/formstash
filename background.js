@@ -57,8 +57,28 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   }
 });
 
-chrome.runtime.onInstalled.addListener(sync);
-chrome.runtime.onStartup.addListener(sync);
+// Once per start of the extension (install, update, reload, turned back on):
+// register the scripts, and bring formstash to tabs already open on enabled
+// sites, which Chrome leaves without it until they reload. A copy left over
+// from before notices it is cut off within a second and steps aside, so the
+// new one waits that long.
+async function start() {
+  if ((await chrome.storage.session.get('started')).started) return;
+  await chrome.storage.session.set({ started: true });
+  await sync();
+  const { origins = [] } = await chrome.permissions.getAll();
+  const matches = origins.filter((o) => /^https?:/.test(o));
+  if (!matches.length) return;
+  const tabs = (await chrome.tabs.query({ url: matches })).filter((t) => !t.discarded);
+  const ping = (t) =>
+    Promise.race([chrome.tabs.sendMessage(t.id, { fs: 'ping' }, { frameId: 0 }), new Promise((r) => setTimeout(r, 500))]).catch(() => null);
+  const missing = [];
+  for (const t of tabs) if (!(await ping(t))?.ok) missing.push(t);
+  if (!missing.length) return;
+  await new Promise((r) => setTimeout(r, 1500));
+  for (const t of missing) inject(t.id).catch(() => {});
+}
+start();
 chrome.permissions.onRemoved.addListener(async ({ origins = [] }) => {
   await sync();
   // Stop recording in open tabs of the disabled sites, without reloading them.

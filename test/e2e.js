@@ -268,6 +268,20 @@ function extensionCopy() {
     await popup.goto(`chrome-extension://${extId}/popup.html?tab=${held}`);
     await popup.locator('li').first().waitFor({ timeout: 5000 });
     console.log('ok: a page held by a dialog does not block the popup or the sessions page');
+
+    // Turned off and on again, formstash comes back to tabs already open.
+    const extensions = await ctx.newPage();
+    await extensions.goto('chrome://extensions');
+    const toggle = extensions.locator('extensions-item #enableToggle').first();
+    await toggle.click();
+    await extensions.waitForTimeout(500);
+    const restarted = ctx.waitForEvent('serviceworker');
+    await toggle.click();
+    const sw2 = await restarted;
+    await page.waitForTimeout(3000);
+    const back = await sw2.evaluate((id) => chrome.tabs.sendMessage(id, { fs: 'ping' }, { frameId: 0 }).catch((e) => e.message), tabId);
+    assert.equal(back?.ok, true, 'formstash runs again in the open tab');
+    console.log('ok: turned off and on, formstash returns to open tabs');
   } finally {
     await ctx.close();
     server.close();
