@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>formstash</title>
+    <style>
+      body { width: 340px; margin: 0; font: 13px/1.4 system-ui, sans-serif; color: #0f172a; }
+      header { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 10px 12px; border-bottom: 1px solid #e2e8f0; }
+      h1 { font-size: 14px; margin: 0; }
+      #host { color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      button { font: inherit; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px;
+        padding: 3px 9px; cursor: pointer; }
+      button.primary { background: #f59e0b; border-color: #f59e0b; }
+      ul { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow-y: auto; }
+      li { padding: 8px 12px; border-bottom: 1px solid #f1f5f9; }
+      .meta { color: #64748b; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .actions { display: flex; gap: 6px; margin-top: 6px; }
+      p { margin: 12px; color: #64748b; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>formstash</h1>
+        <div id="host"></div>
+      </div>
+      <button id="toggle" hidden></button>
+    </header>
+    <ul id="list"></ul>
+    <p id="note" hidden></p>
+    <script src="lib.js"></script>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "formstash",
+  "version": "0.1.0",
+  "description": "Saves what you type into web forms and restores it after a reload or a failed submit. Runs only on sites you enable.",
+  "minimum_chrome_version": "111",
+  "permissions": ["storage", "unlimitedStorage", "scripting", "activeTab"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "formstash" }
+}
