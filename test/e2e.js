@@ -26,9 +26,10 @@ const server = http.createServer((req, res) => {
 function extensionCopy() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'formstash-ext-'));
   const src = path.join(__dirname, '..');
-  for (const f of ['manifest.json', 'background.js', 'hook.js', 'lib.js', 'content.js', 'popup.html', 'popup.js']) {
+  for (const f of ['manifest.json', 'background.js', 'icons.js', 'hook.js', 'lib.js', 'content.js', 'popup.html', 'popup.js']) {
     fs.copyFileSync(path.join(src, f), path.join(dir, f));
   }
+  fs.cpSync(path.join(src, 'icons'), path.join(dir, 'icons'), { recursive: true });
   const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json')));
   manifest.host_permissions = [ORIGIN + '/*'];
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
@@ -104,11 +105,12 @@ function extensionCopy() {
     assert.equal(saves, 1, 'restore must not resend the Save click');
     console.log('ok: form restored, Save not resent');
 
-    // The icon says formstash is on in this tab.
+    // The icon shows formstash recording in this tab.
     const sw = ctx.serviceWorkers()[0];
     const tabId = await sw.evaluate(async (o) => (await chrome.tabs.query({ url: o + '/*' }))[0].id, ORIGIN);
-    assert.equal(await sw.evaluate((id) => chrome.action.getBadgeText({ tabId: id }), tabId), 'on');
-    console.log('ok: badge on');
+    const iconState = () => sw.evaluate((id) => tabState.get(id), tabId);
+    assert.equal(await iconState(), 'on');
+    console.log('ok: icon shows recording');
 
     // Locking the session being recorded freezes it; typing goes to a copy.
     const sessions = () =>
@@ -188,14 +190,13 @@ function extensionCopy() {
     console.log('ok: delete all keeps bookmarked and locked sessions');
 
     // Pause: nothing is saved, restoring still works, Resume saves the page.
-    const badgeText = () => sw.evaluate((id) => chrome.action.getBadgeText({ tabId: id }), tabId);
     await popup.reload();
     await popup.getByRole('button', { name: 'Pause' }).click();
     await popup.getByText('Paused on this site').waitFor();
     assert.ok(!(await popup.locator('h2').allInnerTexts()).some((h) => /false/.test(h)), 'no stray "false" in headings');
     await popup.screenshot({ path: path.join(os.tmpdir(), 'formstash-paused.png') });
     await page.waitForTimeout(300);
-    assert.equal(await badgeText(), '||');
+    assert.equal(await iconState(), 'paused');
     const before = JSON.stringify(await sessions());
     await page.fill('#name', 'While paused');
     await page.waitForTimeout(1500);
@@ -204,11 +205,11 @@ function extensionCopy() {
     await page.getByText(/Restore finished/).waitFor({ timeout: 20000 });
     await page.waitForTimeout(1500);
     assert.equal(JSON.stringify(await sessions()), before, 'nothing saved while paused');
-    assert.equal(await badgeText(), '||', 'still paused after a reload');
+    assert.equal(await iconState(), 'paused', 'still paused after a reload');
     await popup.reload();
     await popup.getByRole('button', { name: 'Resume' }).click();
     await page.waitForTimeout(1500);
-    assert.equal(await badgeText(), 'on');
+    assert.equal(await iconState(), 'on');
     assert.equal((await sessions()).length, JSON.parse(before).length + 1, 'resuming saves the page');
     console.log('ok: pause saves nothing, restore still works, resume saves');
   } finally {

@@ -19,29 +19,40 @@ async function inject(tabId) {
   await chrome.scripting.executeScript({ target: { tabId }, files: ['lib.js', 'content.js'] });
 }
 
-// The icon shows "on" in tabs where formstash is recording and "||" where
-// the site is paused. The content script announces its state; a new page
-// load clears the badge until it does.
-const BADGES = {
-  on: { text: 'on', color: '#16a34a', title: 'formstash: recording on this site' },
-  paused: { text: '||', color: '#d97706', title: 'formstash: paused on this site, nothing is saved' },
-  off: { text: '', color: '#16a34a', title: 'formstash' },
+importScripts('icons.js');
+
+// The toolbar icon shows the state of each tab: a red record dot where
+// formstash is recording, an amber pause where the site is paused, a hollow
+// gray circle elsewhere. The content script announces its state; a new page
+// load resets the icon until it does.
+const STATES = {
+  on: 'formstash: recording on this site',
+  paused: 'formstash: paused on this site, nothing is saved',
+  off: 'formstash: not enabled here',
 };
-function badge(tabId, state) {
-  const b = BADGES[state === true ? 'on' : state || 'off'];
-  chrome.action.setBadgeText({ tabId, text: b.text }).catch(() => {});
-  chrome.action.setBadgeBackgroundColor({ tabId, color: b.color }).catch(() => {});
-  chrome.action.setTitle({ tabId, title: b.title }).catch(() => {});
+const imageCache = {};
+const images = (state) =>
+  (imageCache[state] ??= Object.fromEntries(
+    [16, 32].map((n) => [n, drawIcon(state, n).getContext('2d').getImageData(0, 0, n, n)]),
+  ));
+const tabState = new Map(); // tab id -> state, read by the test
+
+function setState(tabId, state) {
+  const key = state === true ? 'on' : state || 'off';
+  tabState.set(tabId, key);
+  chrome.action.setIcon({ tabId, imageData: images(key) }).catch(() => {});
+  chrome.action.setTitle({ tabId, title: STATES[key] }).catch(() => {});
 }
-chrome.action.setBadgeTextColor?.({ color: '#ffffff' });
+chrome.action.setIcon({ imageData: images('off') }).catch(() => {}); // every tab's default
+chrome.tabs.onRemoved.addListener((tabId) => tabState.delete(tabId));
 chrome.tabs.onUpdated.addListener((tabId, info) => {
-  if (info.status === 'loading') badge(tabId, false);
+  if (info.status === 'loading') setState(tabId, false);
   // Single-page apps report loading without a new page: ask whether the
   // recorder is still there.
   if (info.status === 'complete') {
     chrome.tabs
       .sendMessage(tabId, { fs: 'ping' }, { frameId: 0 })
-      .then((res) => res?.ok && badge(tabId, res.paused ? 'paused' : 'on'))
+      .then((res) => res?.ok && setState(tabId, res.paused ? 'paused' : 'on'))
       .catch(() => {});
   }
 });
@@ -55,7 +66,7 @@ chrome.permissions.onRemoved.addListener(async ({ origins = [] }) => {
   for (const tab of await chrome.tabs.query({})) {
     chrome.tabs
       .sendMessage(tab.id, { fs: 'disabled', origins })
-      .then((res) => res?.stopped && badge(tab.id, false))
+      .then((res) => res?.stopped && setState(tab.id, false))
       .catch(() => {});
   }
 });
@@ -69,7 +80,7 @@ chrome.permissions.onAdded.addListener(async ({ origins = [] }) => {
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (msg?.fs === 'active' && sender.tab && sender.frameId === 0) badge(sender.tab.id, msg.paused ? 'paused' : 'on');
+  if (msg?.fs === 'active' && sender.tab && sender.frameId === 0) setState(sender.tab.id, msg.paused ? 'paused' : 'on');
   if (msg?.fs === 'inject') {
     inject(msg.tabId).then(
       () => reply({ ok: true }),
