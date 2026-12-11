@@ -57,6 +57,17 @@ var FS = {
     if (old.length) await chrome.storage.local.remove(old);
   },
 
+  // A paused site saves nothing; restoring still works. Stored per origin.
+  async isPaused(origin) {
+    const key = 'fs:p:' + origin;
+    return Boolean((await chrome.storage.local.get(key))[key]);
+  },
+
+  async setPaused(origin, paused) {
+    if (paused) await chrome.storage.local.set({ ['fs:p:' + origin]: true });
+    else await chrome.storage.local.remove('fs:p:' + origin);
+  },
+
   fieldCount: (s) => Object.keys(s.values || {}).length,
 
   time(ms) {

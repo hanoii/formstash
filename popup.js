@@ -179,6 +179,18 @@ async function render() {
   toggle.hidden = false;
   toggle.textContent = enabled ? 'Disable' : 'Enable on this site';
   toggle.className = enabled ? '' : 'primary';
+  const paused = enabled && (await FS.isPaused(origin));
+  const pause = $('#pause');
+  pause.hidden = !enabled;
+  pause.textContent = paused ? 'Resume' : 'Pause';
+  pause.className = paused ? 'primary' : '';
+  pause.title = paused
+    ? 'Start saving again. The open page is saved as it is now.'
+    : 'Stop saving on this site. Restoring still works.';
+  pause.onclick = async () => {
+    await FS.setPaused(origin, !paused);
+    render();
+  };
   toggle.onclick = async () => {
     if (enabled) await chrome.permissions.remove({ origins: [pattern] });
     else await chrome.permissions.request({ origins: [pattern] });
@@ -202,6 +214,7 @@ async function render() {
   );
 
   if (!enabled) note('Not recording here. Enable to start saving forms on this site.');
+  else if (paused) note('Paused: nothing is saved on this site. Restoring still works.');
   else if (!sessions.length) note('Nothing saved yet. Fill a form and it is saved as you type.');
   else note('');
 }

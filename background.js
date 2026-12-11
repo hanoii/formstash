@@ -19,15 +19,20 @@ async function inject(tabId) {
   await chrome.scripting.executeScript({ target: { tabId }, files: ['lib.js', 'content.js'] });
 }
 
-// The icon shows "on" in tabs where formstash is recording. The content
-// script announces itself; a new page load clears the badge until it does.
-function badge(tabId, on) {
-  chrome.action.setBadgeText({ tabId, text: on ? 'on' : '' }).catch(() => {});
-  chrome.action
-    .setTitle({ tabId, title: on ? 'formstash: recording on this site' : 'formstash' })
-    .catch(() => {});
+// The icon shows "on" in tabs where formstash is recording and "||" where
+// the site is paused. The content script announces its state; a new page
+// load clears the badge until it does.
+const BADGES = {
+  on: { text: 'on', color: '#16a34a', title: 'formstash: recording on this site' },
+  paused: { text: '||', color: '#d97706', title: 'formstash: paused on this site, nothing is saved' },
+  off: { text: '', color: '#16a34a', title: 'formstash' },
+};
+function badge(tabId, state) {
+  const b = BADGES[state === true ? 'on' : state || 'off'];
+  chrome.action.setBadgeText({ tabId, text: b.text }).catch(() => {});
+  chrome.action.setBadgeBackgroundColor({ tabId, color: b.color }).catch(() => {});
+  chrome.action.setTitle({ tabId, title: b.title }).catch(() => {});
 }
-chrome.action.setBadgeBackgroundColor({ color: '#16a34a' });
 chrome.action.setBadgeTextColor?.({ color: '#ffffff' });
 chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (info.status === 'loading') badge(tabId, false);
@@ -36,7 +41,7 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (info.status === 'complete') {
     chrome.tabs
       .sendMessage(tabId, { fs: 'ping' }, { frameId: 0 })
-      .then((res) => res?.ok && badge(tabId, true))
+      .then((res) => res?.ok && badge(tabId, res.paused ? 'paused' : 'on'))
       .catch(() => {});
   }
 });
@@ -64,7 +69,7 @@ chrome.permissions.onAdded.addListener(async ({ origins = [] }) => {
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (msg?.fs === 'active' && sender.tab && sender.frameId === 0) badge(sender.tab.id, true);
+  if (msg?.fs === 'active' && sender.tab && sender.frameId === 0) badge(sender.tab.id, msg.paused ? 'paused' : 'on');
   if (msg?.fs === 'inject') {
     inject(msg.tabId).then(
       () => reply({ ok: true }),

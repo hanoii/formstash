@@ -298,6 +298,23 @@
   let saveTimer;
   let pruned = false;
   let stopped = false;
+
+  // Paused from the popup: keep following the page, save nothing. Resuming
+  // saves this page's session as it is by then.
+  const pausedKey = 'fs:p:' + location.origin;
+  let paused = true; // until the stored value is read
+  const pauseRead = FS.isPaused(location.origin).then(
+    (p) => (paused = p),
+    () => (paused = false),
+  );
+  const announce = () => chrome.runtime.sendMessage({ fs: 'active', paused }).catch(() => {}); // the icon's badge
+  function onStorage(changes, area) {
+    if (area !== 'local' || !(pausedKey in changes)) return;
+    paused = Boolean(changes[pausedKey].newValue);
+    announce();
+    if (!paused) scheduleSave();
+  }
+  chrome.storage.onChanged.addListener(onStorage);
   function scheduleSave() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveNow, 400);
@@ -306,6 +323,8 @@
     clearTimeout(saveTimer);
     if (stopped) return;
     if (!alive()) return teardown();
+    await pauseRead;
+    if (paused) return;
     if (!session.events.some((e) => e.t === 'set')) return; // nothing typed yet
     try {
       // Locked from the popup while still recording: leave it as it is and
@@ -349,6 +368,7 @@
     window.__formstash = false; // enabling the site again starts a fresh copy
     try {
       chrome.runtime.onMessage.removeListener(onMessage);
+      chrome.storage.onChanged.removeListener(onStorage);
     } catch {}
     clearTimeout(saveTimer);
     clearTimeout(scanTimer);
@@ -770,7 +790,7 @@
   }
 
   function onMessage(msg, _sender, reply) {
-    if (msg?.fs === 'ping') reply({ ok: true });
+    if (msg?.fs === 'ping') reply({ ok: true, paused });
     if (msg?.fs === 'current') reply({ id: session.id });
     if (msg?.fs === 'disabled' && msg.origins?.includes(location.origin + '/*')) {
       saveNow().finally(teardown); // keep what was typed so far, record nothing more
@@ -786,5 +806,5 @@
 
   scan();
   setTimeout(offer, 600);
-  chrome.runtime.sendMessage({ fs: 'active' }).catch(() => {}); // the icon's "on" badge
+  pauseRead.then(announce);
 })();

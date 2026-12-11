@@ -15,6 +15,7 @@
       h2.bar > span:first-child:not(.ask) { text-transform: uppercase; letter-spacing: .04em; font-size: 11px; }
       h2.bar .ask { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: normal; }
       button.small { padding: 1px 7px; font-size: 12px; font-weight: normal; }
+      .head-actions { display: flex; gap: 6px; }
       #host { color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       button { font: inherit; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px;
         padding: 3px 9px; cursor: pointer; }
@@ -48,7 +49,10 @@
         <h1>formstash</h1>
         <div id="host"></div>
       </div>
-      <button id="toggle" hidden></button>
+      <div class="head-actions">
+        <button id="pause" hidden></button>
+        <button id="toggle" hidden></button>
+      </div>
     </header>
     <main id="sessions"></main>
     <p id="note" hidden></p>

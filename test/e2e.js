@@ -186,6 +186,29 @@ function extensionCopy() {
     const left = (await sessions()).map((s) => s.id).sort();
     assert.deepEqual(left, [live.id, keepLocked.id].sort(), 'only the bookmark and the locked one stay');
     console.log('ok: delete all keeps bookmarked and locked sessions');
+
+    // Pause: nothing is saved, restoring still works, Resume saves the page.
+    const badgeText = () => sw.evaluate((id) => chrome.action.getBadgeText({ tabId: id }), tabId);
+    await popup.reload();
+    await popup.getByRole('button', { name: 'Pause' }).click();
+    await popup.getByText('Paused: nothing is saved on this site.').waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(await badgeText(), '||');
+    const before = JSON.stringify(await sessions());
+    await page.fill('#name', 'While paused');
+    await page.waitForTimeout(1500);
+    await page.reload();
+    await page.getByRole('button', { name: 'Restore' }).click({ timeout: 5000 });
+    await page.getByText(/Restore finished/).waitFor({ timeout: 20000 });
+    await page.waitForTimeout(1500);
+    assert.equal(JSON.stringify(await sessions()), before, 'nothing saved while paused');
+    assert.equal(await badgeText(), '||', 'still paused after a reload');
+    await popup.reload();
+    await popup.getByRole('button', { name: 'Resume' }).click();
+    await page.waitForTimeout(1500);
+    assert.equal(await badgeText(), 'on');
+    assert.equal((await sessions()).length, JSON.parse(before).length + 1, 'resuming saves the page');
+    console.log('ok: pause saves nothing, restore still works, resume saves');
   } finally {
     await ctx.close();
     server.close();

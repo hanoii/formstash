@@ -19,6 +19,8 @@ The popup lists every session for the site, with **Restore**, **Copy JSON** and 
 - **☆ Bookmark** a session to keep it for later: it moves to a *Bookmarked* section and you can name it.
 - **🔒 Lock** a session to keep it exactly as it is: it can't be deleted, and if the page is still recording it, what you type next goes to a copy. Unlock it to make it ordinary again.
 
+**Pause**, next to Disable, stops saving on the site until you click **Resume**: restore as often as you like without piling up sessions. The icon shows an amber **||** instead of **on**. Resuming saves the open page's session as it is by then, including what you did while paused, since that is what its restore needs.
+
 The last 20 sessions per site are kept, not counting bookmarked or locked ones. Disabling a site stops recording in its open tabs right away; saved sessions stay.
 
 ## How it works
@@ -56,4 +58,4 @@ npx playwright install chromium
 npm test
 ```
 
-The test fills a form with cloned rows, a dropdown loaded by POST, a rich text field and a file, reloads, restores, and checks that everything came back and that the Save click was not resent. It then checks the icon badge, that a locked session stays frozen while edits go to a copy, the popup's bookmark, lock, delete and delete all confirmations, and restoring an older session picked from the banner. Set `CHROME` to a Chromium or Chrome for Testing binary to use another build.
+The test fills a form with cloned rows, a dropdown loaded by POST, a rich text field and a file, reloads, restores, and checks that everything came back and that the Save click was not resent. It then checks the icon badge, that a locked session stays frozen while edits go to a copy, the popup's bookmark, lock, delete and delete all confirmations, restoring an older session picked from the banner, and that pausing saves nothing while restore still works. Set `CHROME` to a Chromium or Chrome for Testing binary to use another build.
