@@ -306,7 +306,10 @@
     }
     touch();
   }
-  const markWatched = (why) => watched.forEach((c) => mark(c, why));
+  const markWatched = (why) => {
+    closeWatches(); // a watch that ran out is over, even if not cleared yet
+    watched.forEach((c) => mark(c, why));
+  };
 
   // Clear the clicks whose watch is over and that sent nothing.
   function closeWatches(force = false) {
@@ -956,6 +959,7 @@
     let msg;
     let extra;
     let btns;
+    let pressedAt = 0;
     function ensure() {
       if (host?.isConnected) return;
       host = document.createElement('formstash-ui');
@@ -991,7 +995,13 @@
           ...buttons.filter(Boolean).map(({ label, on }) => {
             const b = document.createElement('button');
             b.textContent = label;
-            b.addEventListener('click', (e) => e.isTrusted && on());
+            // The second click of a double click was meant for the button
+            // pressed first (on Restore, it would otherwise land on Stop).
+            b.addEventListener('click', (e) => {
+              if (!e.isTrusted || Date.now() - pressedAt < 500) return;
+              pressedAt = Date.now();
+              on();
+            });
             return b;
           }),
         );
