@@ -26,7 +26,7 @@ const server = http.createServer((req, res) => {
 function extensionCopy() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'formstash-ext-'));
   const src = path.join(__dirname, '..');
-  for (const f of ['manifest.json', 'background.js', 'icons.js', 'hook.js', 'lib.js', 'content.js', 'popup.html', 'popup.js']) {
+  for (const f of ['manifest.json', 'background.js', 'icons.js', 'hook.js', 'lib.js', 'content.js', 'popup.html', 'popup.js', 'ui.js', 'ui.css', 'manage.html', 'manage.js']) {
     fs.copyFileSync(path.join(src, f), path.join(dir, f));
   }
   fs.cpSync(path.join(src, 'icons'), path.join(dir, 'icons'), { recursive: true });
@@ -212,6 +212,43 @@ function extensionCopy() {
     assert.equal(await iconState(), 'on');
     assert.equal((await sessions()).length, JSON.parse(before).length + 1, 'resuming saves the page');
     console.log('ok: pause saves nothing, restore still works, resume saves');
+
+    // Sessions page: every site, fields readable, open the page and restore.
+    await sw.evaluate(() =>
+      chrome.storage.local.set({
+        'fs:s:other': {
+          id: 'other', origin: 'https://example.org', path: '/form', url: 'https://example.org/form', title: 'Other',
+          started: 1, updated: 1, events: [{ t: 'set', k: 'name:q:0', v: { v: 'elsewhere' } }, { t: 'click', d: { text: 'Pay' }, sends: 'looks like a final action' }], values: { 'name:q:0': { v: 'elsewhere' } },
+        },
+      }),
+    );
+    await popup.reload();
+    await popup.getByRole('button', { name: 'All saved sessions' }).waitFor();
+    const manage = await ctx.newPage();
+    await manage.goto(`chrome-extension://${extId}/manage.html`);
+    const here = manage.locator('section', { hasText: 'localhost:8765' });
+    const other = manage.locator('section', { hasText: 'example.org' });
+    await here.waitFor();
+    assert.equal(await here.locator('li').count(), (await sessions()).length - 1);
+    assert.ok(await other.getByText('Not enabled').isVisible());
+    assert.equal(await other.getByRole('button', { name: 'Open and restore' }).count(), 0, 'disabled site: no restore');
+    assert.ok(await other.getByRole('button', { name: 'Enable' }).isVisible());
+    await other.getByText('Fields and steps').click();
+    assert.equal(await other.locator('td').first().innerText(), 'elsewhere');
+    assert.equal(await other.locator('ol li').innerText(), 'Click “Pay” · sent data: restore asks first');
+    const trip = here.locator('li', { has: manage.locator('input.name') });
+    await trip.getByText('Fields and steps').click();
+    const row = (label) => trip.locator('tr', { has: manage.getByText(label, { exact: true }) }).locator('td').innerText();
+    assert.equal(await row('Name'), 'Ada Lovelace');
+    assert.equal(await row('Email 2'), 'b@example.com');
+    assert.equal(await row('pay'), 'boleto');
+    assert.equal(await row('rowName #3'), 'Person 3');
+    assert.deepEqual(await trip.locator('ol li').allInnerTexts(), ['Click “+”', 'Click “+”', 'Click “Next”']);
+    await manage.screenshot({ path: path.join(os.tmpdir(), 'formstash-manage.png'), fullPage: true });
+    const [opened] = await Promise.all([ctx.waitForEvent('page'), trip.getByRole('button', { name: 'Open and restore' }).click()]);
+    await opened.getByText(/Restore finished/).waitFor({ timeout: 20000 });
+    assert.equal(await opened.inputValue('#name'), 'Ada Lovelace');
+    console.log('ok: sessions page lists every site and opens and restores');
   } finally {
     await ctx.close();
     server.close();

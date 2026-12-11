@@ -1,3 +1,5 @@
+import { el, button, sessionItem, deleteAllHeading } from './ui.js';
+
 const $ = (s) => document.querySelector(s);
 // `?tab=<id>` aims the popup at another tab, for tests opening it as a page.
 const tabParam = Number(new URLSearchParams(location.search).get('tab'));
@@ -14,14 +16,6 @@ function note(text) {
   $('#note').hidden = !text;
   $('#note').textContent = text || '';
 }
-
-function el(tag, props = {}, ...children) {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children.filter((c) => c != null && c !== false));
-  return node;
-}
-
-const button = (label, onclick, props = {}) => el('button', { textContent: label, onclick, ...props });
 
 // Make sure the content script runs in the tab, e.g. one opened before the
 // site was enabled.
@@ -43,131 +37,25 @@ async function liveId() {
   }
 }
 
-function sessionItem(s, { enabled, live }) {
-  const { starred, locked, name } = s.meta;
-  const clicks = s.events.filter((e) => e.t === 'click').length;
-  const summary = `${FS.time(s.updated)} · ${FS.fieldCount(s)} fields, ${clicks} clicks`;
-  const li = el('li', { className: locked ? 'locked' : '' });
-
-  // A bookmark's title is its name, edited in place; otherwise the summary.
-  let title;
-  if (starred) {
-    let timer;
-    title = el('input', {
-      className: 'name',
-      placeholder: 'Name this bookmark',
-      value: name || '',
-      oninput: (e) => {
-        clearTimeout(timer);
-        timer = setTimeout(() => FS.setMeta(s.id, { name: e.target.value.trim() }), 300);
-      },
-    });
-  } else {
-    title = el('span', { className: 'when', title: s.url }, summary);
-  }
-
-  const top = el(
-    'div',
-    { className: 'top' },
-    button(starred ? '★' : '☆', () => FS.setMeta(s.id, { starred: !starred }).then(render), {
-      className: 'icon star',
-      title: starred ? 'Remove bookmark' : 'Bookmark: keep it and give it a name',
-    }),
-    title,
-    button('🔒', () => FS.setMeta(s.id, { locked: !locked }).then(render), {
-      className: 'icon lock' + (locked ? ' on' : ''),
-      title: locked
-        ? 'Locked: never changed or deleted. Restoring it makes a new session. Click to unlock.'
-        : 'Lock: keep it exactly as it is',
-    }),
-  );
-
-  const live_ = s.id === live && el('span', { className: 'live', textContent: '● recording now' });
-  const where = s.path + (s.title ? ' · ' + s.title : '');
-  const meta = el('div', { className: 'meta', title: s.url }, starred ? summary + ' · ' + where : where, live_);
-
-  const actions = el('div', { className: 'actions' });
-  const showActions = () =>
-    actions.replaceChildren(
-      ...[
-        enabled &&
-          button(
-            'Restore',
-            async () => {
-              try {
-                await ensureContent();
-                await chrome.tabs.sendMessage(tab.id, { fs: 'restore', id: s.id });
-                window.close();
-              } catch (err) {
-                note('Could not restore: ' + err.message);
-              }
-            },
-            { className: 'primary' },
-          ),
-        button('Copy JSON', async () => {
-          await navigator.clipboard.writeText(JSON.stringify(s, null, 2));
-          note('Copied.');
-        }),
-        button('Delete', confirmDelete, {
-          disabled: Boolean(locked),
-          title: locked ? 'Unlock it to delete it' : '',
-        }),
-      ].filter(Boolean),
-    );
-  function confirmDelete() {
-    actions.replaceChildren(
-      el('span', { className: 'ask', textContent: 'Delete this session?' }),
-      button(
-        'Delete',
-        async () => {
-          try {
-            await FS.remove(s.id);
-            render();
-          } catch (err) {
-            note(err.message);
-            showActions();
-          }
-        },
-        { className: 'danger' },
-      ),
-      button('Cancel', showActions),
-    );
-  }
-  showActions();
-
-  li.append(top, meta, actions);
-  return li;
-}
-
-// The "Recent" heading, with Delete all: every session listed there except
-// locked ones (bookmarks are listed apart). Asks first.
+// The "Recent" heading, with Delete all for the sessions listed there.
 function recentHeading(recent, titled) {
-  const loose = recent.filter((s) => !s.meta.locked).length;
-  const h = el('h2', { className: 'bar' });
-  const idle = () =>
-    h.replaceChildren(
-      ...[
-        el('span', {}, titled ? 'Recent' : ''),
-        loose > 0 && button('Delete all', ask, { className: 'small', title: 'Delete every session here except bookmarked and locked ones' }),
-      ].filter(Boolean),
-    );
-  function ask() {
-    h.replaceChildren(
-      el('span', { className: 'ask' }, `Delete ${loose} session${loose > 1 ? 's' : ''}? Bookmarked and locked ones stay.`),
-      button(
-        'Delete',
-        async () => {
-          await FS.removeLoose(origin);
-          render();
-        },
-        { className: 'small danger' },
-      ),
-      button('Cancel', idle, { className: 'small' }),
-    );
-  }
-  idle();
-  return h;
+  return deleteAllHeading(el('h2', { className: 'bar' }), () => [el('span', {}, titled ? 'Recent' : '')], recent, async () => {
+    await FS.removeLoose(origin);
+    render();
+  });
 }
+
+const ctx = { note, render: () => render() };
+const restore = (s) => async () => {
+  await ensureContent();
+  await chrome.tabs.sendMessage(tab.id, { fs: 'restore', id: s.id });
+  window.close();
+};
+
+$('#all').onclick = () => {
+  chrome.runtime.openOptionsPage();
+  window.close();
+};
 
 async function render() {
   if (!origin) {
@@ -207,7 +95,7 @@ async function render() {
   const starred = sessions.filter((s) => s.meta.starred);
   const recent = sessions.filter((s) => !s.meta.starred);
   const section = (heading, list) =>
-    list.length && [heading, el('ul', {}, ...list.map((s) => sessionItem(s, { enabled, live })))];
+    list.length && [heading, el('ul', {}, ...list.map((s) => sessionItem(s, { live, restore: enabled && restore(s) }, ctx)))];
 
   $('#sessions').replaceChildren(
     ...[

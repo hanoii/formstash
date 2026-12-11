@@ -21,6 +21,8 @@ The popup lists every session for the site, with **Restore**, **Copy JSON** and 
 
 **Pause**, next to Disable, stops saving on the site until you click **Resume**: restore as often as you like without piling up sessions. Resuming saves the open page's session as it is by then, including what you did while paused, since that is what its restore needs.
 
+**All saved sessions**, at the foot of the popup (also the extension's *Options*), opens a page with every session on every site, grouped by site with its state: recording, paused or not enabled. Each session has the same bookmark, lock, copy and delete controls, and **Fields and steps** lists what it holds: each field by its label with the saved value, then the clicks restore replays, marking the ones that sent data. **Open and restore** opens the session's page in a new tab and restores it there; on a site that is not enabled, **Enable** comes first.
+
 The last 20 sessions per site are kept, not counting bookmarked or locked ones. Disabling a site stops recording in its open tabs right away; saved sessions stay.
 
 ## How it works

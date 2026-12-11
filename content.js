@@ -19,6 +19,24 @@
     norm(el.innerText || el.value || el.getAttribute('aria-label') || el.title || '').slice(0, 80);
   const idUnique = (id) => document.querySelectorAll('#' + CSS.escape(id)).length === 1;
 
+  // What a person would call a field, for the sessions page: its label, else
+  // its accessible name or placeholder, else its name. A radio group is named
+  // by its fieldset's legend.
+  function fieldLabel(el) {
+    const text = (n) => norm(n?.innerText || n?.textContent).replace(/\s*[*:]+$/, '');
+    if (el.type === 'radio') return text(el.closest('fieldset')?.querySelector('legend')) || el.name;
+    const by = el.getAttribute('aria-labelledby');
+    const named =
+      text(el.labels?.[0]) ||
+      el.getAttribute('aria-label') ||
+      (by && by.split(/\s+/).map((id) => text(document.getElementById(id))).join(' ')) ||
+      el.placeholder ||
+      el.title ||
+      el.name ||
+      el.id;
+    return norm(named).slice(0, 80);
+  }
+
   function cssPath(el) {
     const parts = [];
     while (el && el.nodeType === 1 && el !== root) {
@@ -154,6 +172,7 @@
     updated: Date.now(),
     events: [], // { t: 'set', k, v } and { t: 'click', d, sends }
     values: {}, // latest value per field key
+    labels: {}, // field key -> what the page calls it, for display only
   };
   const seen = new Map(); // field key -> JSON of the last value seen
 
@@ -162,8 +181,9 @@
     scheduleSave();
   }
 
-  function recordSet(k, v) {
+  function recordSet(k, v, el) {
     session.values[k] = v;
+    if (el && !session.labels[k]) session.labels[k] = fieldLabel(el);
     const last = session.events[session.events.length - 1];
     if (last && last.t === 'set' && last.k === k) last.v = v; // typing: keep the final value
     else session.events.push({ t: 'set', k, v });
@@ -182,7 +202,7 @@
       if (prev === json) continue;
       seen.set(k, json);
       if (prev === undefined && isDefault(f)) continue; // first sight, untouched
-      recordSet(k, v);
+      recordSet(k, v, f.els[0]);
     }
   }
 
@@ -214,7 +234,7 @@
           }),
       ),
     );
-    recordSet(entry[0], { files: stored });
+    recordSet(entry[0], { files: stored }, el);
   }
 
   // Clicks on buttons and links are recorded too, because they are what

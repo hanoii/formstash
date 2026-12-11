@@ -1,0 +1,128 @@
+// Every saved session, grouped by site: check what is saved, bookmark, lock,
+// delete, or open the page and restore it there.
+import { el, button, sessionItem, deleteAllHeading } from './ui.js';
+
+const $ = (s) => document.querySelector(s);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function note(text) {
+  $('#note').hidden = !text;
+  $('#note').textContent = text || '';
+}
+const ctx = { note, render: () => render() };
+
+// Open the session's page in a new tab and restore it once formstash runs
+// there. The site must be enabled.
+async function openAndRestore(s) {
+  note('');
+  const tab = await chrome.tabs.create({ url: s.url });
+  for (const until = Date.now() + 20000; Date.now() < until; ) {
+    await sleep(300);
+    try {
+      if ((await chrome.tabs.get(tab.id)).status !== 'complete') continue;
+      await chrome.tabs.sendMessage(tab.id, { fs: 'ping' }, { frameId: 0 });
+      await chrome.tabs.sendMessage(tab.id, { fs: 'restore', id: s.id }, { frameId: 0 });
+      return;
+    } catch {}
+  }
+  throw new Error('formstash did not start on the page in time.');
+}
+
+// Sessions being recorded right now, in open tabs.
+async function liveIds(origins) {
+  if (!origins.length) return new Set();
+  const tabs = await chrome.tabs.query({ url: origins.map((o) => o + '/*') });
+  const ids = await Promise.all(
+    tabs.map((t) =>
+      chrome.tabs.sendMessage(t.id, { fs: 'current' }, { frameId: 0 }).then(
+        (r) => r?.id,
+        () => null,
+      ),
+    ),
+  );
+  return new Set(ids.filter(Boolean));
+}
+
+async function siteSection(origin, sessions, live) {
+  const pattern = origin + '/*';
+  const enabled = await chrome.permissions.contains({ origins: [pattern] });
+  const paused = enabled && (await FS.isPaused(origin));
+  const state = !enabled ? ['off', 'Not enabled'] : paused ? ['paused', 'Paused'] : ['on', 'Recording'];
+
+  const head = () => [
+    el('span', { className: 'host', title: origin }, new URL(origin).host),
+    el('span', { className: 'state ' + state[0] }, state[1]),
+    el('span', { className: 'grow' }),
+    !enabled &&
+      button(
+        'Enable',
+        async () => {
+          await chrome.permissions.request({ origins: [pattern] });
+          render();
+        },
+        { className: 'small primary', title: 'Enable formstash on this site, to restore its sessions' },
+      ),
+  ];
+  const h = deleteAllHeading(el('h2', { className: 'bar site' }), head, sessions, async () => {
+    await FS.removeLoose(origin);
+    render();
+  });
+
+  // Bookmarks first, then newest first.
+  const sorted = [...sessions].sort((a, b) => Boolean(b.meta.starred) - Boolean(a.meta.starred));
+  const items = sorted.map((s) =>
+    sessionItem(
+      s,
+      {
+        live: live.has(s.id) ? s.id : null,
+        details: true,
+        restore: enabled ? () => openAndRestore(s) : null,
+        restoreLabel: 'Open and restore',
+        restoreTitle: 'Open ' + s.url + ' in a new tab and restore this session there',
+      },
+      ctx,
+    ),
+  );
+  return el('section', {}, h, el('ul', {}, ...items));
+}
+
+let rendering = Promise.resolve();
+function render() {
+  return (rendering = rendering.then(draw, draw));
+}
+
+async function draw() {
+  const sessions = await FS.list();
+  const byOrigin = new Map();
+  for (const s of sessions) {
+    if (!byOrigin.has(s.origin)) byOrigin.set(s.origin, []);
+    byOrigin.get(s.origin).push(s);
+  }
+  const live = await liveIds([...byOrigin.keys()]);
+  const n = sessions.length;
+  $('#count').textContent = n ? `${n} saved session${n > 1 ? 's' : ''} on ${byOrigin.size} site${byOrigin.size > 1 ? 's' : ''}` : '';
+
+  // Keep open the field lists that were open.
+  const open = new Set([...document.querySelectorAll('li[data-id] details[open]')].map((d) => d.closest('li').dataset.id));
+  const sections = await Promise.all([...byOrigin].map(([origin, list]) => siteSection(origin, list, live)));
+  $('#sites').replaceChildren(
+    ...(sections.length ? sections : [el('p', { className: 'empty' }, 'Nothing saved yet. Enable formstash on a site and fill a form.')]),
+  );
+  for (const li of document.querySelectorAll('li[data-id]')) {
+    if (open.has(li.dataset.id)) li.querySelector('details').open = true;
+  }
+}
+
+// Follow changes made elsewhere (pages saving, the popup), but not while a
+// bookmark name is typed or a delete waits for its answer here.
+let timer;
+const busy = () => document.activeElement?.matches('input') || document.querySelector('.ask');
+const later = () => {
+  clearTimeout(timer);
+  timer = setTimeout(() => (busy() ? later() : render()), 500);
+};
+chrome.storage.onChanged.addListener(later);
+chrome.permissions.onAdded.addListener(later);
+chrome.permissions.onRemoved.addListener(later);
+
+render();
