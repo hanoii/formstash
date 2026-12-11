@@ -20,44 +20,44 @@ var drawIcon = (state, size) => {
   };
 
   // The form: a sheet with three field lines, the last one shorter.
-  roundRect(0.06, 0.02, 0.7, 0.86, 0.1);
+  roundRect(0, 0, 0.8, 0.96, 0.12);
   g.fillStyle = state === 'off' ? '#64748b' : '#2563eb';
   g.fill();
   g.fillStyle = '#ffffff';
   for (const [y, w] of [
-    [0.18, 0.44],
-    [0.37, 0.44],
-    [0.56, 0.24],
+    [0.15, 0.54],
+    [0.37, 0.54],
+    [0.59, 0.28],
   ]) {
-    roundRect(0.17, y, w, 0.1, 0.05);
+    roundRect(0.13, y, w, 0.12, 0.06);
     g.fill();
   }
 
   // Cut a transparent ring around the badge, so it reads on any toolbar.
-  const bx = 0.73;
-  const by = 0.73;
+  const bx = 0.72;
+  const by = 0.72;
   g.save();
   g.globalCompositeOperation = 'destination-out';
-  circle(bx, by, 0.3);
+  circle(bx, by, 0.35);
   g.fill();
   g.restore();
 
   if (state === 'on') {
-    circle(bx, by, 0.23);
+    circle(bx, by, 0.28);
     g.fillStyle = '#dc2626';
     g.fill();
   } else if (state === 'paused') {
-    circle(bx, by, 0.24);
+    circle(bx, by, 0.28);
     g.fillStyle = '#d97706';
     g.fill();
     g.fillStyle = '#ffffff';
-    roundRect(bx - 0.1, by - 0.11, 0.065, 0.22, 0.02);
+    roundRect(bx - 0.115, by - 0.13, 0.08, 0.26, 0.025);
     g.fill();
-    roundRect(bx + 0.035, by - 0.11, 0.065, 0.22, 0.02);
+    roundRect(bx + 0.035, by - 0.13, 0.08, 0.26, 0.025);
     g.fill();
   } else {
-    circle(bx, by, 0.17);
-    g.lineWidth = u(0.08);
+    circle(bx, by, 0.21);
+    g.lineWidth = u(0.1);
     g.strokeStyle = '#94a3b8';
     g.stroke();
   }
