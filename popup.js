@@ -30,11 +30,7 @@ async function ensureContent() {
 
 // The session the page in this tab is recording right now, if any.
 async function liveId() {
-  try {
-    return (await chrome.tabs.sendMessage(tab.id, { fs: 'current' }))?.id;
-  } catch {
-    return null;
-  }
+  return (await FS.askTab(tab.id, { fs: 'current' }))?.id;
 }
 
 // The "Recent" heading, with Delete all for the sessions listed there.
@@ -52,8 +48,9 @@ const restore = (s) => async () => {
   window.close();
 };
 
-$('#all').onclick = () => {
-  chrome.runtime.openOptionsPage();
+// Closing the popup before the page opens would cancel it.
+$('#all').onclick = async () => {
+  await chrome.runtime.openOptionsPage();
   window.close();
 };
 

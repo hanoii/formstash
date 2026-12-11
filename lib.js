@@ -68,6 +68,13 @@ var FS = {
     else await chrome.storage.local.remove('fs:p:' + origin);
   },
 
+  // Ask a tab's formstash something; undefined if it is not there or does not
+  // answer in `ms`. A page held by a dialog (alert, confirm) never answers.
+  askTab(tabId, msg, ms = 500) {
+    const late = new Promise((r) => setTimeout(r, ms));
+    return Promise.race([chrome.tabs.sendMessage(tabId, msg, { frameId: 0 }), late]).catch(() => undefined);
+  },
+
   fieldCount: (s) => Object.keys(s.values || {}).length,
 
   time(ms) {

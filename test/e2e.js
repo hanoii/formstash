@@ -249,6 +249,17 @@ function extensionCopy() {
     await opened.getByText(/Restore finished/).waitFor({ timeout: 20000 });
     assert.equal(await opened.inputValue('#name'), 'Ada Lovelace');
     console.log('ok: sessions page lists every site and opens and restores');
+
+    // A page held by a dialog can't answer: the popup and the page still show.
+    opened.on('dialog', () => {}); // leave it open
+    opened.evaluate(() => alert('held')).catch(() => {});
+    await opened.waitForTimeout(300);
+    await manage.reload();
+    await manage.locator('section').first().waitFor({ timeout: 5000 });
+    const held = await sw.evaluate(async (o) => (await chrome.tabs.query({ url: o + '/*' })).at(-1).id, ORIGIN);
+    await popup.goto(`chrome-extension://${extId}/popup.html?tab=${held}`);
+    await popup.locator('li').first().waitFor({ timeout: 5000 });
+    console.log('ok: a page held by a dialog does not block the popup or the sessions page');
   } finally {
     await ctx.close();
     server.close();

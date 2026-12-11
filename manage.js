@@ -18,28 +18,19 @@ async function openAndRestore(s) {
   const tab = await chrome.tabs.create({ url: s.url });
   for (const until = Date.now() + 20000; Date.now() < until; ) {
     await sleep(300);
-    try {
-      if ((await chrome.tabs.get(tab.id)).status !== 'complete') continue;
-      await chrome.tabs.sendMessage(tab.id, { fs: 'ping' }, { frameId: 0 });
-      await chrome.tabs.sendMessage(tab.id, { fs: 'restore', id: s.id }, { frameId: 0 });
-      return;
-    } catch {}
+    if ((await chrome.tabs.get(tab.id)).status !== 'complete') continue;
+    if ((await FS.askTab(tab.id, { fs: 'restore', id: s.id }))?.ok) return;
   }
   throw new Error('formstash did not start on the page in time.');
 }
 
-// Sessions being recorded right now, in open tabs.
+// Sessions being recorded right now, in open tabs. Discarded and frozen
+// tabs can't answer, so they are not asked.
 async function liveIds(origins) {
   if (!origins.length) return new Set();
   const tabs = await chrome.tabs.query({ url: origins.map((o) => o + '/*') });
-  const ids = await Promise.all(
-    tabs.map((t) =>
-      chrome.tabs.sendMessage(t.id, { fs: 'current' }, { frameId: 0 }).then(
-        (r) => r?.id,
-        () => null,
-      ),
-    ),
-  );
+  const live = tabs.filter((t) => !t.discarded && !t.frozen);
+  const ids = await Promise.all(live.map((t) => FS.askTab(t.id, { fs: 'current' }).then((r) => r?.id)));
   return new Set(ids.filter(Boolean));
 }
 
