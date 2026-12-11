@@ -599,7 +599,11 @@
     mode = 'record';
     announce();
     saveNow();
-    const shown = ui.show('Recording this site. What you typed so far is saved.', [{ label: 'Close', on: ui.hide }]);
+    // A pause set while the site was enabled before still holds.
+    const text = paused
+      ? 'This site is paused: nothing is saved until you resume it from the popup.'
+      : 'Recording this site. What you typed so far is saved.';
+    const shown = ui.show(text, [{ label: 'Close', on: ui.hide }]);
     setTimeout(() => ui.hide(shown), 4000); // unless something else is shown by then (a restore)
   }
 

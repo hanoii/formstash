@@ -439,6 +439,7 @@ function extensionCopy() {
     await sug.waitForTimeout(800);
     await sug.fill('#name', 'Not here');
     await sug.getByRole('button', { name: 'Never on this site' }).click({ timeout: 5000 });
+    await sug.waitForTimeout(500); // the background takes the site out of its scripts
     await sug.reload();
     await sug.waitForTimeout(800);
     await sug.fill('#name', 'Still not here');
@@ -481,6 +482,27 @@ function extensionCopy() {
     await sug.waitForTimeout(1500);
     assert.equal(await sug.getByRole('button', { name: 'Record this site' }).count(), 0, 'still not asked');
     console.log('ok: never on this site is kept, listed, and survives enabling');
+
+    // A pause outlives disabling: chosen to record from the suggestion, the
+    // site stays paused, and the banner says so.
+    await setNever([]);
+    await sw.evaluate((o) => chrome.storage.local.set({ ['fs:p:' + o]: true }), THIRD);
+    await new Promise((r) => setTimeout(r, 800));
+    const countThird = (await fromSite(THIRD)).length;
+    await sug.reload();
+    await sug.waitForTimeout(800);
+    await sug.fill('#name', 'Typed while paused');
+    await sug.getByRole('button', { name: 'Record this site' }).click({ timeout: 5000 });
+    await sug.getByText(/This site is paused/).waitFor({ timeout: 5000 });
+    await sug.waitForTimeout(1000);
+    assert.equal((await fromSite(THIRD)).length, countThird, 'nothing saved while paused');
+    await sw.evaluate(async (o) => {
+      const list = (await chrome.storage.local.get('fs:sites'))['fs:sites'].filter((x) => x !== o);
+      await chrome.storage.local.set({ 'fs:sites': list, 'fs:never': [o] });
+    }, THIRD);
+    await new Promise((r) => setTimeout(r, 800));
+    await sw.evaluate((o) => chrome.storage.local.remove('fs:p:' + o), THIRD);
+    console.log('ok: a paused site says so when recording is chosen');
 
     // Added by hand to a page still loading, the hook knows it came late
     // (Chrome holds the injection until the page has loaded).
