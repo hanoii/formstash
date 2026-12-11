@@ -318,6 +318,19 @@ function extensionCopy() {
     const everything = await sw.evaluate(async () => JSON.stringify(await chrome.storage.local.get(null)));
     assert.ok(!everything.includes(SECRET), 'the password is stored nowhere, shown or sent in an address');
     assert.deepEqual((await clicks()).slice(-2), [['Show', false], ['Check', 'GET to localhost:8765']]);
+    // Toggles that replace the password field with a new text field.
+    const PIN = 'pin-31415926';
+    const CODE = 'code-27182818';
+    await more.fill('#pin', PIN);
+    await more.fill('#code', CODE);
+    await more.waitForTimeout(500);
+    await more.click('#swap');
+    await more.click('#swap2');
+    await more.waitForTimeout(500);
+    await more.fill('#pinShown', 'typed-after-the-swap'); // the name ties it to the password
+    await more.waitForTimeout(2000);
+    const stored = await sw.evaluate(async () => JSON.stringify(await chrome.storage.local.get(null)));
+    for (const s of [PIN, CODE, 'typed-after-the-swap']) assert.ok(!stored.includes(s), `${s} is not stored`);
     console.log('ok: a shown password and an address carrying it are not stored');
 
     await more.click('#chain'); // sends after an unrelated first request

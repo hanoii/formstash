@@ -2,6 +2,12 @@
 <input id="who" placeholder="Name">
 <input type="password" id="pw" placeholder="Password">
 <button type="button" id="eye" onclick="pw.type = pw.type === 'password' ? 'text' : 'password'">Show</button>
+<!-- A "show" toggle that puts a new text field in the password's place. -->
+<span id="pinBox"><input type="password" id="pin" name="pin" placeholder="PIN"></span>
+<button type="button" id="swap" onclick="const t = document.createElement('input'); t.id = 'pinShown'; t.name = 'pin'; t.value = pin.value; pin.replaceWith(t)">Show PIN</button>
+<!-- Same, the new field with nothing in common with the old one but its value. -->
+<span><input type="password" id="code" placeholder="Code"></span>
+<button type="button" id="swap2" onclick="const t = document.createElement('input'); t.id = 'codeShown'; t.value = code.value; code.replaceWith(t)">Show code</button>
 <span id="n">0</span>
 <button type="button" id="inc" onclick="n.textContent = +n.textContent + 1">+</button>
 <!-- Sends only after an unrelated first request: a chain. -->

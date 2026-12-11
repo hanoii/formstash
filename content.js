@@ -76,12 +76,25 @@
   const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
   // A password field stays excluded after a "show password" toggle makes it
-  // a text field.
+  // a text field. Some toggles put a new text field in its place instead:
+  // that one is excluded by sharing the password field's name or id, or by
+  // holding what was typed as the password (compared in memory only).
   const wasSecret = new WeakSet();
+  const secretNames = new Set(); // 'n:<name>', 'i:<id>'
+  const secretValues = new Map(); // password field -> its latest value
+  function noteSecret(el) {
+    wasSecret.add(el);
+    if (el.name) secretNames.add('n:' + el.name);
+    if (el.id) secretNames.add('i:' + el.id);
+    secretValues.set(el, el.value);
+  }
+  const holdsSecret = (v) =>
+    typeof v === 'string' && [...secretValues.values()].some((s) => s.length >= 4 && (v === s || (s.length >= 6 && v.includes(s))));
 
   function eligible(el) {
-    if (el.type === 'password') wasSecret.add(el);
+    if (el.type === 'password') noteSecret(el);
     if (wasSecret.has(el)) return false;
+    if ((el.name && secretNames.has('n:' + el.name)) || (el.id && secretNames.has('i:' + el.id))) return false;
     if (el.disabled || el.readOnly) return false;
     if (el.tagName === 'INPUT' && SKIP_TYPES.has(el.type)) return false;
     const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
@@ -232,9 +245,15 @@
   // catches values that widgets set from script (select2, date pickers, masks).
   function scan() {
     if (!alive()) return teardown();
+    for (const el of document.querySelectorAll('input[type=password]')) noteSecret(el);
     for (const [k, f] of collect()) {
       if (f.kind === 'file') continue; // recorded by onFileChange
       const v = read(f);
+      if (holdsSecret(v?.v)) {
+        delete session.values[k]; // in case it was recorded before it held it
+        session.events = session.events.filter((e) => e.k !== k || !holdsSecret(e.v?.v));
+        continue;
+      }
       const json = JSON.stringify(v);
       const prev = seen.get(k);
       if (prev === json) continue;
