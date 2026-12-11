@@ -361,10 +361,18 @@ function extensionCopy() {
     await more.fill('#codeShown', CODE.slice(0, -1)); // the shown password, corrected
     await more.evaluate(() => (document.querySelector('#clearBox').hidden = false));
     await more.fill('#masked', 'masked-16180339'); // a text field the page masks itself
+    // A card number in a field named like anything else, typed key by key:
+    // the digits on the way are saved, then taken back.
+    await more.locator('#ref1').pressSequentially('4111 1111 1111', { delay: 30 });
+    await more.waitForTimeout(1500);
+    assert.ok((await sw.evaluate(async () => JSON.stringify(await chrome.storage.local.get(null)))).includes('4111 1111 1111'), 'partial digits saved');
+    await more.locator('#ref1').pressSequentially(' 1111', { delay: 30 });
+    await more.fill('#ref2', '1234 5678 9012 3456'); // long, but not a card number
     await more.waitForTimeout(2000);
     const storage = () => sw.evaluate(async () => JSON.stringify(await chrome.storage.local.get(null)));
     const stored = await storage();
-    for (const s of [PIN, CODE, CODE.slice(0, -1), 'typed-after-the-swap', 'masked-16180339']) assert.ok(!stored.includes(s), `${s} is not stored`);
+    for (const s of [PIN, CODE, CODE.slice(0, -1), 'typed-after-the-swap', 'masked-16180339', '4111 1111 1111']) assert.ok(!stored.includes(s), `${s} is not stored`);
+    assert.ok(stored.includes('1234 5678 9012 3456'), 'another long number is stored');
     // Typed in the clear and saved, then made a password field (the same
     // field, or a new one in its place): what was saved is taken back.
     const KEY = 'key-14142135';

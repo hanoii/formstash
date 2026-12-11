@@ -15,6 +15,9 @@
 <button type="button" id="hide" onclick="key1.type = 'password'">Hide key</button>
 <span><input id="tokenShown" placeholder="Token"></span>
 <button type="button" id="swap3" onclick="const p = document.createElement('input'); p.type = 'password'; p.id = 'token'; p.value = tokenShown.value; tokenShown.replaceWith(p)">Hide token</button>
+<!-- Fields with neutral names: one gets a card number, one another long number. -->
+<input id="ref1" placeholder="Reference">
+<input id="ref2" placeholder="Other reference">
 <!-- A text field the page masks itself. -->
 <input id="masked" style="-webkit-text-security: disc" placeholder="Answer">
 </div>

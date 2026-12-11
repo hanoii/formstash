@@ -95,6 +95,20 @@
   const isSecret = (v) => typeof v === 'string' && [...secretValues.values()].some((s) => s.length >= 4 && v === s);
   const holdsSecret = (v) =>
     isSecret(v) || (typeof v === 'string' && [...secretValues.values()].some((s) => s.length >= 6 && v.includes(s)));
+  // A card number, whatever the field is called: 13 to 19 digits (spaces
+  // and dashes allowed) that pass the Luhn check cards use.
+  function cardLike(v) {
+    if (typeof v !== 'string' || !/^[\d\s-]+$/.test(v)) return false;
+    const d = v.replace(/\D/g, '');
+    if (d.length < 13 || d.length > 19) return false;
+    let sum = 0;
+    for (let i = 0; i < d.length; i++) {
+      let n = +d[d.length - 1 - i];
+      if (i % 2) n = n * 2 > 9 ? n * 2 - 9 : n * 2;
+      sum += n;
+    }
+    return sum % 10 === 0;
+  }
   const masked = (el) =>
     (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && (getComputedStyle(el).webkitTextSecurity || 'none') !== 'none';
 
@@ -256,6 +270,12 @@
     for (const [k, f] of collect()) {
       if (f.kind === 'file') continue; // recorded by onFileChange
       const v = read(f);
+      if (f.kind === 'text' && cardLike(v.v)) {
+        // Excluded from now on, and the digits typed on the way are taken back.
+        noteSecret(f.els[0], true);
+        forgetField(k);
+        continue;
+      }
       if (holdsSecret(v?.v)) {
         // Holding exactly the password, it is the password shown: excluded
         // from now on, so a correction typed into it is not saved either.
@@ -271,6 +291,16 @@
       recordSet(k, v, f.els[0]);
     }
     forgetSecrets();
+  }
+
+  function forgetField(k) {
+    const events = session.events.filter((e) => e.k !== k);
+    seen.delete(k);
+    if (!(k in session.values) && events.length === session.events.length) return;
+    delete session.values[k];
+    delete session.labels[k];
+    session.events = events;
+    touch();
   }
 
   // Take back what was recorded before it turned out to be a password: a
@@ -323,6 +353,10 @@
       return { name: f.name, type: f.type, lastModified: f.lastModified, ref };
     });
     recordSet(entry[0], { files: stored }, el);
+    // A pick it replaced, and not saved yet, is dropped now: watching or
+    // paused, nothing is saved for a long while.
+    const used = new Set(FS.fileKeys(session));
+    for (const k of heldFiles.keys()) if (!used.has(k)) heldFiles.delete(k);
   }
   // A picked file's bytes stay in memory until the session is saved, and are
   // written with it: watching or paused, nothing is stored.
