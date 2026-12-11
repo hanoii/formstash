@@ -1,5 +1,7 @@
 # formstash
 
+[![test](https://github.com/hanoii/formstash/actions/workflows/test.yml/badge.svg)](https://github.com/hanoii/formstash/actions/workflows/test.yml)
+
 formstash is a Chrome extension that saves what you type into web forms and puts it back after a reload, a crash, or a submit that failed. It handles forms with several steps and forms that grow as you fill them. It works on any form without site-specific code, runs only on the sites you enable, and keeps everything in your browser.
 
 ## Install
@@ -63,7 +65,7 @@ npx playwright install chromium
 npm test
 ```
 
-The end-to-end test fills, reloads and restores forms, and checks sends detection, the popup, the sessions page and suggest mode. Set `CHROME` to use another Chromium build. `npm run icons` redraws the PNGs in `icons/` from `icons.js`.
+GitHub Actions runs it on every push and pull request. The end-to-end test fills, reloads and restores forms, and checks sends detection, the popup, the sessions page and suggest mode. Set `CHROME` to use another Chromium build. `npm run icons` redraws the PNGs in `icons/` from `icons.js`.
 
 ## License
 

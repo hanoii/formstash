@@ -1,0 +1,33 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - name: Syntax
+        run: |
+          for f in background.js content.js hook.js icons.js lib.js test/e2e.js tools/make-icons.js; do node --check "$f"; done
+          for f in popup.js manage.js ui.js; do node --input-type=module --check < "$f"; done
+      - run: npx playwright install --with-deps chromium
+      - name: End-to-end test
+        run: npm test
+      # The test leaves screenshots of the popup, banner and sessions page.
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: /tmp/formstash-*.png
+          if-no-files-found: ignore
