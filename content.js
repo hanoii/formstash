@@ -297,12 +297,14 @@
 
   let saveTimer;
   let pruned = false;
+  let stopped = false;
   function scheduleSave() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveNow, 400);
   }
   async function saveNow() {
     clearTimeout(saveTimer);
+    if (stopped) return;
     if (!alive()) return teardown();
     if (!session.events.some((e) => e.t === 'set')) return; // nothing typed yet
     try {
@@ -335,8 +337,15 @@
   addEventListener('pagehide', pagehide);
   const interval = setInterval(scan, 1000);
 
-  // The extension was reloaded or removed: this copy of the script is orphaned.
+  // The extension was reloaded or removed, or the site was disabled.
   function teardown() {
+    stopped = true;
+    window.__formstash = false; // enabling the site again starts a fresh copy
+    try {
+      chrome.runtime.onMessage.removeListener(onMessage);
+    } catch {}
+    clearTimeout(saveTimer);
+    clearTimeout(scanTimer);
     clearInterval(interval);
     for (const [type, fn] of listeners) document.removeEventListener(type, fn, true);
     removeEventListener('pagehide', pagehide);
@@ -719,14 +728,21 @@
     ]);
   }
 
-  chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+  function onMessage(msg, _sender, reply) {
     if (msg?.fs === 'ping') reply({ ok: true });
+    if (msg?.fs === 'disabled' && msg.origins?.includes(location.origin + '/*')) {
+      saveNow().finally(teardown); // keep what was typed so far, record nothing more
+      ui.hide();
+      reply({ stopped: true });
+    }
     if (msg?.fs === 'restore') {
       restore(msg.id);
       reply({ ok: true });
     }
-  });
+  }
+  chrome.runtime.onMessage.addListener(onMessage);
 
   scan();
   setTimeout(offer, 600);
+  chrome.runtime.sendMessage({ fs: 'active' }).catch(() => {}); // the icon's "on" badge
 })();
