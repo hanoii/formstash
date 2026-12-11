@@ -61,3 +61,7 @@ npm test
 The test fills a form with cloned rows, a dropdown loaded by POST, a rich text field and a file, reloads, restores, and checks that everything came back and that the Save click was not resent. It then checks the toolbar icon's state, that a locked session stays frozen while edits go to a copy, the popup's bookmark, lock, delete and delete all confirmations, restoring an older session picked from the banner, and that pausing saves nothing while restore still works. Set `CHROME` to a Chromium or Chrome for Testing binary to use another build.
 
 The icons are drawn by `icons.js`. After changing it, run `npm run icons` to rewrite the PNGs in `icons/`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

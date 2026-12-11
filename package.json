@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Chrome extension that saves what you type into web forms and restores it after a reload or a failed submit.",
+  "license": "MIT",
   "scripts": {
     "test": "node test/e2e.js",
     "icons": "node tools/make-icons.js"
