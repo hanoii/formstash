@@ -146,8 +146,10 @@ function recentHeading(recent, titled) {
   const h = el('h2', { className: 'bar' });
   const idle = () =>
     h.replaceChildren(
-      el('span', {}, titled ? 'Recent' : ''),
-      loose > 0 && button('Delete all', ask, { className: 'small', title: 'Delete every session here except bookmarked and locked ones' }),
+      ...[
+        el('span', {}, titled ? 'Recent' : ''),
+        loose > 0 && button('Delete all', ask, { className: 'small', title: 'Delete every session here except bookmarked and locked ones' }),
+      ].filter(Boolean),
     );
   function ask() {
     h.replaceChildren(
