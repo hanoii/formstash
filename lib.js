@@ -43,6 +43,13 @@ var FS = {
     await chrome.storage.local.remove([FS.PREFIX + id, FS.META + id]);
   },
 
+  // Delete every session of a site except bookmarked and locked ones.
+  async removeLoose(origin) {
+    const loose = (await FS.list(origin)).filter((s) => !s.meta.starred && !s.meta.locked);
+    await chrome.storage.local.remove(loose.flatMap((s) => [FS.PREFIX + s.id, FS.META + s.id]));
+    return loose.length;
+  },
+
   // Bookmarked and locked sessions are never pruned.
   async prune(origin) {
     const loose = (await FS.list(origin)).filter((s) => !s.meta.starred && !s.meta.locked);

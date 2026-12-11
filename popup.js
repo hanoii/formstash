@@ -139,6 +139,34 @@ function sessionItem(s, { enabled, live }) {
   return li;
 }
 
+// The "Recent" heading, with Delete all: every session listed there except
+// locked ones (bookmarks are listed apart). Asks first.
+function recentHeading(recent, titled) {
+  const loose = recent.filter((s) => !s.meta.locked).length;
+  const h = el('h2', { className: 'bar' });
+  const idle = () =>
+    h.replaceChildren(
+      el('span', {}, titled ? 'Recent' : ''),
+      loose > 0 && button('Delete all', ask, { className: 'small', title: 'Delete every session here except bookmarked and locked ones' }),
+    );
+  function ask() {
+    h.replaceChildren(
+      el('span', { className: 'ask' }, `Delete ${loose} session${loose > 1 ? 's' : ''}? Bookmarked and locked ones stay.`),
+      button(
+        'Delete',
+        async () => {
+          await FS.removeLoose(origin);
+          render();
+        },
+        { className: 'small danger' },
+      ),
+      button('Cancel', idle, { className: 'small' }),
+    );
+  }
+  idle();
+  return h;
+}
+
 async function render() {
   if (!origin) {
     $('#host').textContent = '';
@@ -161,14 +189,17 @@ async function render() {
   const live = enabled ? await liveId() : null;
   const starred = sessions.filter((s) => s.meta.starred);
   const recent = sessions.filter((s) => !s.meta.starred);
-  const section = (title, list) =>
-    list.length && [el('h2', { textContent: title }), el('ul', {}, ...list.map((s) => sessionItem(s, { enabled, live })))];
+  const section = (heading, list) =>
+    list.length && [heading, el('ul', {}, ...list.map((s) => sessionItem(s, { enabled, live })))];
 
   $('#sessions').replaceChildren(
-    ...[section('Bookmarked', starred), section(starred.length ? 'Recent' : '', recent)].flat().filter(Boolean),
+    ...[
+      section(el('h2', {}, 'Bookmarked'), starred),
+      section(recentHeading(recent, starred.length > 0), recent),
+    ]
+      .flat()
+      .filter(Boolean),
   );
-  // A lone "Recent" list needs no heading.
-  for (const h of document.querySelectorAll('h2')) if (!h.textContent) h.remove();
 
   if (!enabled) note('Not recording here. Enable to start saving forms on this site.');
   else if (!sessions.length) note('Nothing saved yet. Fill a form and it is saved as you type.');
