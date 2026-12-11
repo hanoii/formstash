@@ -103,6 +103,89 @@ function extensionCopy() {
     });
     assert.equal(saves, 1, 'restore must not resend the Save click');
     console.log('ok: form restored, Save not resent');
+
+    // The icon says formstash is on in this tab.
+    const sw = ctx.serviceWorkers()[0];
+    const tabId = await sw.evaluate(async (o) => (await chrome.tabs.query({ url: o + '/*' }))[0].id, ORIGIN);
+    assert.equal(await sw.evaluate((id) => chrome.action.getBadgeText({ tabId: id }), tabId), 'on');
+    console.log('ok: badge on');
+
+    // Locking the session being recorded freezes it; typing goes to a copy.
+    const sessions = () =>
+      sw.evaluate(async () => {
+        const all = await chrome.storage.local.get(null);
+        return Object.entries(all).filter(([k]) => k.startsWith('fs:s:')).map(([, s]) => s);
+      });
+    const live = (await sessions()).sort((a, b) => b.updated - a.updated)[0];
+    await sw.evaluate((id) => chrome.storage.local.set({ ['fs:m:' + id]: { locked: true } }), live.id);
+    await page.fill('#name', 'Changed after lock');
+    await page.waitForTimeout(1500);
+    const after = await sessions();
+    assert.equal(after.find((s) => s.id === live.id).values['id:name'].v, 'Ada Lovelace');
+    const copy = after.find((s) => s.copyOf === live.id);
+    assert.ok(copy, 'a copy was made');
+    assert.equal(copy.values['id:name'].v, 'Changed after lock');
+    console.log('ok: locked session frozen, edits went to a copy');
+
+    // Popup: bookmark and name, the locked session can't be deleted, delete asks first.
+    const extId = new URL(sw.url()).host;
+    const popup = await ctx.newPage();
+    await popup.goto(`chrome-extension://${extId}/popup.html?tab=${tabId}`);
+    const lockedItem = popup.locator('li.locked');
+    await lockedItem.waitFor();
+    assert.ok(await lockedItem.getByRole('button', { name: 'Delete' }).isDisabled());
+    await lockedItem.getByTitle('Bookmark: keep it and give it a name').click();
+    await popup.getByPlaceholder('Name this bookmark').fill('TPA trip');
+    await popup.waitForTimeout(500);
+    await popup.reload();
+    await popup.getByRole('heading', { name: 'Bookmarked' }).waitFor();
+    assert.equal(await popup.locator('li.locked input.name').inputValue(), 'TPA trip');
+    const loose = popup.locator('li:not(.locked)').first();
+    await loose.getByRole('button', { name: 'Delete' }).click();
+    await loose.getByText('Delete this session?').waitFor();
+    await popup.screenshot({ path: path.join(os.tmpdir(), 'formstash-popup.png') });
+    const count = (await sessions()).length;
+    await loose.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal((await sessions()).length, count, 'cancel keeps it');
+    await loose.getByRole('button', { name: 'Delete' }).click();
+    await loose.getByRole('button', { name: 'Delete' }).click(); // the confirm button
+    await popup.waitForTimeout(300);
+    assert.equal((await sessions()).length, count - 1, 'confirm deletes it');
+    console.log('ok: popup bookmark, lock and delete confirmation');
+
+    // The banner offers every session for the page; pick the bookmark, which
+    // is not the newest once something more is typed.
+    await page.fill('#name', 'Newest');
+    await page.waitForTimeout(1500);
+    await page.reload();
+    const pick = page.getByLabel('Session to restore');
+    await pick.waitFor({ timeout: 5000 });
+    const bookmark = await pick.locator('option', { hasText: 'TPA trip' }).getAttribute('value');
+    assert.notEqual(await pick.inputValue(), bookmark, 'the newest is preselected');
+    await page.screenshot({ path: path.join(os.tmpdir(), 'formstash-banner.png') });
+    await pick.selectOption(bookmark);
+    await page.getByRole('button', { name: 'Restore' }).click();
+    await page.getByText(/Restore finished/).waitFor({ timeout: 20000 });
+    assert.equal(await page.inputValue('#name'), 'Ada Lovelace');
+    console.log('ok: banner restores the chosen session');
+
+    // Delete all: asks first, keeps bookmarked and locked sessions.
+    await page.waitForTimeout(1500); // let the restored page save its session
+    const all = await sessions();
+    const keepLocked = all.find((s) => s.id !== live.id);
+    await sw.evaluate((id) => chrome.storage.local.set({ ['fs:m:' + id]: { locked: true } }), keepLocked.id);
+    await popup.reload();
+    await popup.getByRole('button', { name: 'Delete all' }).click();
+    await popup.getByText(/Delete \d+ sessions?\? Bookmarked and locked ones stay\./).waitFor();
+    await popup.screenshot({ path: path.join(os.tmpdir(), 'formstash-delete-all.png') });
+    await popup.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal((await sessions()).length, all.length, 'cancel keeps them');
+    await popup.getByRole('button', { name: 'Delete all' }).click();
+    await popup.locator('h2.bar').getByRole('button', { name: 'Delete', exact: true }).click();
+    await popup.waitForTimeout(300);
+    const left = (await sessions()).map((s) => s.id).sort();
+    assert.deepEqual(left, [live.id, keepLocked.id].sort(), 'only the bookmark and the locked one stay');
+    console.log('ok: delete all keeps bookmarked and locked sessions');
   } finally {
     await ctx.close();
     server.close();
