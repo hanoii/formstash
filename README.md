@@ -12,7 +12,14 @@ After editing the code, click the reload icon on the extension's card, then relo
 
 ## Use
 
-Fill the form as usual. Every page load is a session, saved as you type. When you come back to a page that has a saved session, a small banner offers to restore it. The popup lists every session for the site, with **Restore**, **Copy JSON** and **Delete**. The last 20 sessions per site are kept.
+Fill the form as usual. Every page load is a session, saved as you type. The icon shows a green **on** in tabs where formstash is recording. When you come back to a page that has saved sessions, a small banner offers to restore one: the newest is preselected, and a dropdown lists the others, bookmarks first by name.
+
+The popup lists every session for the site, with **Restore**, **Copy JSON** and **Delete** (which asks first). **Delete all**, next to the *Recent* heading, removes every session of the site except bookmarked and locked ones, also after asking. The one the open page is recording is marked *recording now*. Restoring never changes the session it restores from: the page records a new one, with the restored values and whatever you type after.
+
+- **☆ Bookmark** a session to keep it for later: it moves to a *Bookmarked* section and you can name it.
+- **🔒 Lock** a session to keep it exactly as it is: it can't be deleted, and if the page is still recording it, what you type next goes to a copy. Unlock it to make it ordinary again.
+
+The last 20 sessions per site are kept, not counting bookmarked or locked ones. Disabling a site stops recording in its open tabs right away; saved sessions stay.
 
 ## How it works
 
@@ -49,4 +56,4 @@ npx playwright install chromium
 npm test
 ```
 
-The test fills a form with cloned rows, a dropdown loaded by POST, a rich text field and a file, reloads, restores, and checks that everything came back and that the Save click was not resent. Set `CHROME` to a Chromium or Chrome for Testing binary to use another build.
+The test fills a form with cloned rows, a dropdown loaded by POST, a rich text field and a file, reloads, restores, and checks that everything came back and that the Save click was not resent. It then checks the icon badge, that a locked session stays frozen while edits go to a copy, the popup's bookmark, lock, delete and delete all confirmations, and restoring an older session picked from the banner. Set `CHROME` to a Chromium or Chrome for Testing binary to use another build.

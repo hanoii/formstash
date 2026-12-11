@@ -7,8 +7,8 @@ Chrome extension (Manifest V3), plain JavaScript, no build step. See README.md f
 - `background.js`: the granted optional host permissions are the list of enabled sites; it registers the content scripts for exactly those origins and injects them into open tabs when a site is enabled.
 - `hook.js`: runs in the page's MAIN world at `document_start`. Counts XHR/fetch on `<html data-fs-*>` and announces each request (method, URL, body text) with a `formstash:request` event.
 - `content.js`: recording (timeline of field values and clicks), restore (replay with escalating fill methods), and the shadow-DOM banner.
-- `lib.js`: session storage, shared by the content script and the popup. Declared with `var` so injecting it twice does not throw.
-- `popup.html`, `popup.js`: enable or disable the current site; list, restore, copy and delete sessions.
+- `lib.js`: session storage, shared by the content script and the popup. Declared with `var` so injecting it twice does not throw. A session (`fs:s:<id>`) is written only by the page recording it; the user's bookmark, name and lock live apart (`fs:m:<id>`) so those saves can't overwrite them.
+- `popup.html`, `popup.js`: enable or disable the current site; list, restore, bookmark, lock, copy and delete sessions. `popup.html?tab=<id>` aims it at another tab (used by the test).
 
 ## Rules
 
