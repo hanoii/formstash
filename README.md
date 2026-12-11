@@ -12,7 +12,7 @@ After editing the code, click the reload icon on the extension's card, then relo
 
 ## Use
 
-Fill the form as usual. Every page load is a session, saved as you type. The toolbar icon shows the state of each tab: a red record dot where formstash is recording, an amber pause where the site is paused, and a hollow gray circle where it is not enabled. When you come back to a page that has saved sessions, a small banner offers to restore one: the newest is preselected, and a dropdown lists the others, bookmarks first by name.
+Fill the form as usual. Every page load is a session, saved as you type. The toolbar icon, a form, carries the state of each tab as a badge: a red record dot where formstash is recording, an amber pause where the site is paused, and a hollow gray circle (on a gray form) where it is not enabled. When you come back to a page that has saved sessions, a small banner offers to restore one: the newest is preselected, and a dropdown lists the others, bookmarks first by name.
 
 The popup lists every session for the site, with **Restore**, **Copy JSON** and **Delete** (which asks first). **Delete all**, next to the *Recent* heading, removes every session of the site except bookmarked and locked ones, also after asking. The one the open page is recording is marked *recording now*. Restoring never changes the session it restores from: the page records a new one, with the restored values and whatever you type after.
 
