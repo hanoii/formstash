@@ -466,6 +466,17 @@
     }
   }
 
+  // Leave a field as a person would, with Tab: date pickers and similar
+  // popups that open on focus close on it (bootstrap and jQuery UI pickers,
+  // daterangepicker), where a blur alone leaves them open. A script-made
+  // Tab moves no focus and types nothing. The hook sends it from the page's
+  // own world, where its key code can be read.
+  function leave(el) {
+    if (hookOn()) el.dispatchEvent(new CustomEvent('formstash:tab', { bubbles: true }));
+    else for (const type of ['keydown', 'keyup']) el.dispatchEvent(new KeyboardEvent(type, { key: 'Tab', code: 'Tab', bubbles: true }));
+    el.blur();
+  }
+
   // Each kind of field is filled by the gentlest method first; after the page
   // settles the value is read back, and a stronger method is tried if it did
   // not stick. Returns whether the field ends up holding the saved value.
@@ -484,7 +495,7 @@
         if (document.activeElement === el) {
           document.execCommand(v.v === '' ? 'delete' : 'insertText', false, v.v);
           fire(el, 'keyup', 'change');
-          el.blur();
+          leave(el);
           await settle(run);
           if (ok()) return true;
         }
@@ -493,7 +504,7 @@
       el.focus();
       setNative(el, v.v);
       fire(el, 'input', 'keyup', 'change');
-      el.blur();
+      leave(el);
       await settle(run);
       return ok();
     },

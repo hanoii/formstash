@@ -66,6 +66,8 @@ function extensionCopy() {
     await page.selectOption('#country2', 'BR');
     await page.click('#rich');
     await page.keyboard.type('Hello rich');
+    await page.fill('#when', '24/01/2027');
+    await page.fill('input.filter', 'Arg');
     await page.setInputFiles('#doc', { name: 'passport.txt', mimeType: 'text/plain', buffer: Buffer.from('PASSPORT') });
     await page.click('#save');
     await page.waitForTimeout(2500);
@@ -88,6 +90,8 @@ function extensionCopy() {
       country2: document.querySelector('#country2')?.value,
       rich: document.querySelector('#rich').innerText,
       file: [...document.querySelector('#doc').files].map((f) => f.name + ':' + f.size),
+      when: document.querySelector('#when').value,
+      calendarOpen: !document.querySelector('#cal').hidden,
     }));
     assert.deepEqual(got, {
       name: 'Ada Lovelace',
@@ -101,6 +105,8 @@ function extensionCopy() {
       country2: 'BR', // waited for options loaded by POST
       rich: 'Hello rich',
       file: ['passport.txt:8'],
+      when: '24/01/2027',
+      calendarOpen: false, // restore leaves each field with Tab
     });
     assert.equal(saves, 1, 'restore must not resend the Save click');
     console.log('ok: form restored, Save not resent');

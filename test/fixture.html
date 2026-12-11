@@ -13,6 +13,7 @@
   <div id="rows"></div>
   <div id="rich" contenteditable="true"></div>
   <input type="file" id="doc">
+  <input id="when" placeholder="Date"><div id="cal" hidden>calendar</div>
   <button type="button" id="save" onclick="fetch('/save',{method:'POST'}).then(()=>saved.textContent='saved')">Save</button>
   <span id="saved"></span>
 </form>
@@ -27,4 +28,11 @@ function buildRows(){
       s.innerHTML='<option value="">--</option>'+list.map(c=>'<option value="'+c+'">'+c+'</option>').join('');
   });
 }
-</script></body></html>
+// A date picker like jQuery plugins: opens on focus, closes on Tab, read
+// from keyCode, and not on blur.
+when.addEventListener('focus', () => (cal.hidden = false));
+when.addEventListener('keydown', (e) => e.keyCode === 9 && (cal.hidden = true));
+</script>
+<!-- A select2-style filter box, outside the form, open while its list is. -->
+<input type="search" class="filter" role="searchbox" aria-autocomplete="list" placeholder="Search">
+</body></html>

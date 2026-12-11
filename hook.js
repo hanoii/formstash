@@ -70,6 +70,22 @@
     return fetch.call(this, input, init).finally(end);
   };
 
+  // A Tab on a field, asked for by the content script with a `formstash:tab`
+  // event. Built here because the key code it carries must be visible to the
+  // page's scripts (jQuery plugins read keyCode), and one set from the
+  // content script's world is not.
+  document.addEventListener(
+    'formstash:tab',
+    (e) => {
+      for (const type of ['keydown', 'keyup']) {
+        const ev = new KeyboardEvent(type, { key: 'Tab', code: 'Tab', bubbles: true, cancelable: true });
+        for (const prop of ['keyCode', 'which']) Object.defineProperty(ev, prop, { get: () => 9 });
+        e.target.dispatchEvent(ev);
+      }
+    },
+    true,
+  );
+
   root.dataset.fsHook = '1';
   publish();
 })();
