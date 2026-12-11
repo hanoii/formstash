@@ -1,21 +1,73 @@
-// The granted optional host permissions are the list of enabled sites.
-// Content scripts are registered for exactly those origins.
+// Which sites formstash records on is the user's list (FS.sites); Chrome's
+// host permissions say where it may run at all. Content scripts are
+// registered for the enabled sites, or, with "suggest" on, for every site
+// formstash may run on, where the content script only watches (in memory)
+// until the user chooses to record. Sites turned down for good are left out.
 
-const SCRIPTS = (matches) => [
-  { id: 'fs-hook', matches, js: ['hook.js'], runAt: 'document_start', world: 'MAIN' },
-  { id: 'fs-content', matches, js: ['lib.js', 'content.js'], runAt: 'document_idle' },
-];
+const SCRIPTS = (matches, exclude) => {
+  const common = { matches, ...(exclude.length ? { excludeMatches: exclude } : {}) };
+  return [
+    { id: 'fs-hook', ...common, js: ['hook.js'], runAt: 'document_start', world: 'MAIN' },
+    { id: 'fs-content', ...common, js: ['lib.js', 'content.js'], runAt: 'document_idle' },
+  ];
+};
 
-// One at a time: two permission changes close together would otherwise
-// register the same script ids twice.
+// The patterns formstash runs on now.
+async function scope() {
+  const { origins: granted = [] } = await chrome.permissions.getAll();
+  if (await FS.suggestOn()) {
+    const matches = granted.filter((o) => /^(https?|\*):\/\//.test(o) || o === '<all_urls>');
+    return { matches, exclude: (await FS.never()).map((o) => o + '/*') };
+  }
+  const matches = [];
+  for (const o of await FS.sites()) {
+    if (await chrome.permissions.contains({ origins: [o + '/*'] })) matches.push(o + '/*');
+  }
+  return { matches, exclude: [] };
+}
+
+// One at a time: two changes close together would otherwise register the
+// same script ids twice.
 let syncing = Promise.resolve();
 const sync = () => (syncing = syncing.then(syncNow, syncNow));
 async function syncNow() {
-  const { origins = [] } = await chrome.permissions.getAll();
-  const matches = origins.filter((o) => /^https?:/.test(o));
+  const { matches, exclude } = await scope();
   const ids = (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id);
   if (ids.length) await chrome.scripting.unregisterContentScripts({ ids });
-  if (matches.length) await chrome.scripting.registerContentScripts(SCRIPTS(matches));
+  if (matches.length) await chrome.scripting.registerContentScripts(SCRIPTS(matches, exclude));
+}
+
+// Before the list existed, the granted sites were the enabled ones.
+async function initSites() {
+  if (FS.SITES in (await chrome.storage.local.get(FS.SITES))) return;
+  const { origins = [] } = await chrome.permissions.getAll();
+  await chrome.storage.local.set({ [FS.SITES]: origins.map(FS.originOf).filter(Boolean) });
+}
+
+const ping = (tabId) => FS.askTab(tabId, { fs: 'ping' });
+
+// Bring formstash to open tabs that do not have it: Chrome adds content
+// scripts only to pages loaded afterwards. A copy left over from before a
+// restart notices it is cut off within a second and steps aside.
+async function reach(patterns, wait = 0) {
+  if (!patterns.length) return;
+  const tabs = (await chrome.tabs.query({ url: patterns })).filter((t) => !t.discarded);
+  const missing = [];
+  for (const t of tabs) if (!(await ping(t.id))?.ok) missing.push(t);
+  if (!missing.length) return;
+  if (wait) await new Promise((r) => setTimeout(r, wait));
+  for (const t of missing) inject(t.id).catch(() => {});
+}
+
+// Tell the open tabs of some origins something.
+async function tell(origins, msg) {
+  if (!origins.length) return;
+  for (const tab of await chrome.tabs.query({ url: origins.map((o) => o + '/*') })) {
+    chrome.tabs
+      .sendMessage(tab.id, msg, { frameId: 0 })
+      .then((res) => res?.stopped && setState(tab.id, false))
+      .catch(() => {});
+  }
 }
 
 async function inject(tabId) {
@@ -56,41 +108,50 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (info.status === 'complete') {
     chrome.tabs
       .sendMessage(tabId, { fs: 'ping' }, { frameId: 0 })
-      .then((res) => res?.ok && setState(tabId, res.paused ? 'paused' : 'on'))
+      .then((res) => res?.ok && res.mode === 'record' && setState(tabId, res.paused ? 'paused' : 'on'))
       .catch(() => {});
   }
 });
 
-// Once per start of the extension (install, update, reload, turned back on):
-// register the scripts, and bring formstash to tabs already open on enabled
-// sites, which Chrome leaves without it until they reload. A copy left over
-// from before notices it is cut off within a second and steps aside, so the
-// new one waits that long.
+// Once per start of the extension (install, update, reload, turned back on).
 async function start() {
   if ((await chrome.storage.session.get('started')).started) return;
   await chrome.storage.session.set({ started: true });
+  await initSites();
   await sync();
   FS.migrateFiles().catch((err) => console.warn('formstash: moving files failed', err));
-  const { origins = [] } = await chrome.permissions.getAll();
-  const matches = origins.filter((o) => /^https?:/.test(o));
-  if (!matches.length) return;
-  const tabs = (await chrome.tabs.query({ url: matches })).filter((t) => !t.discarded);
-  const ping = (t) =>
-    Promise.race([chrome.tabs.sendMessage(t.id, { fs: 'ping' }, { frameId: 0 }), new Promise((r) => setTimeout(r, 500))]).catch(() => null);
-  const missing = [];
-  for (const t of tabs) if (!(await ping(t))?.ok) missing.push(t);
-  if (!missing.length) return;
-  await new Promise((r) => setTimeout(r, 1500));
-  for (const t of missing) inject(t.id).catch(() => {});
+  await reach((await scope()).matches, 1500);
 }
 start();
+
+// The lists changed (popup, sessions page, the suggest banner).
+chrome.storage.onChanged.addListener(async (changes, area) => {
+  if (area !== 'local' || !(FS.SITES in changes || FS.NEVER in changes || FS.SUGGEST in changes)) return;
+  await sync();
+  const diff = (key) => {
+    const before = changes[key]?.oldValue || [];
+    const after = changes[key]?.newValue || [];
+    return [after.filter((o) => !before.includes(o)), before.filter((o) => !after.includes(o))];
+  };
+  const [on, off] = diff(FS.SITES);
+  tell(on, { fs: 'site-on' }); // a tab watching it starts recording
+  tell(off, { fs: 'site-off' });
+  tell(diff(FS.NEVER)[0], { fs: 'site-off' });
+  if (FS.SUGGEST in changes && !changes[FS.SUGGEST].newValue) {
+    for (const tab of await chrome.tabs.query({})) chrome.tabs.sendMessage(tab.id, { fs: 'suggest-off' }, { frameId: 0 }).catch(() => {});
+  }
+  await reach((await scope()).matches);
+});
+
 chrome.permissions.onRemoved.addListener(async ({ origins = [] }) => {
+  // Access to all sites taken away: no more suggesting.
+  const { origins: remaining = [] } = await chrome.permissions.getAll();
+  if (!remaining.some((o) => !FS.originOf(o)) && (await FS.suggestOn())) await FS.setSuggest(false);
   await sync();
   // Stop recording in open tabs no longer covered, without reloading them.
   // Each tab checks itself against what is still granted: access may have
   // come from a wider grant (a wildcard, all sites) than its own site.
   if (!origins.length) return;
-  const { origins: remaining = [] } = await chrome.permissions.getAll();
   for (const tab of await chrome.tabs.query({})) {
     chrome.tabs
       .sendMessage(tab.id, { fs: 'disabled', remaining })
@@ -99,12 +160,11 @@ chrome.permissions.onRemoved.addListener(async ({ origins = [] }) => {
   }
 });
 chrome.permissions.onAdded.addListener(async ({ origins = [] }) => {
+  // A site granted one by one (the popup, or Chrome's site access menu) is
+  // a site the user wants recorded.
+  for (const o of origins.map(FS.originOf).filter(Boolean)) await FS.setSite(o, true);
   await sync();
-  // Start recording in tabs that were already open, without reloading them.
-  if (!origins.length) return;
-  for (const tab of await chrome.tabs.query({ url: origins })) {
-    inject(tab.id).catch((err) => console.warn('formstash: inject failed', err));
-  }
+  await reach(origins);
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {

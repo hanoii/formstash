@@ -23,6 +23,13 @@
       .state.off { background: #e2e8f0; color: #475569; }
       li:last-child { border-bottom: 0; }
       .empty { color: #64748b; text-align: center; padding: 48px 0; }
+      .settings { padding: 12px 14px; }
+      .settings label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+      .settings input { margin-top: 3px; }
+      .settings .hint { color: #64748b; font-size: 13px; }
+      #never { margin-top: 8px; font-size: 13px; color: #475569; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      #never:empty { display: none; }
+      .chip { background: #f1f5f9; border-radius: 999px; padding: 1px 4px 1px 10px; }
     </style>
   </head>
   <body>
@@ -32,6 +39,16 @@
         <span id="count"></span>
       </header>
       <p id="note" hidden></p>
+      <section class="settings">
+        <label>
+          <input type="checkbox" id="suggest" />
+          <span>
+            <strong>Suggest recording on long forms</strong><br />
+            <span class="hint">When you start filling a form with many fields on a site you have not enabled, formstash offers to record it. This needs access to all sites. Until you choose <b>Record this site</b>, nothing is saved.</span>
+          </span>
+        </label>
+        <div id="never"></div>
+      </section>
       <main id="sites"></main>
     </div>
     <script src="lib.js"></script>

@@ -1,5 +1,9 @@
 // formstash content script: records what you do in a page's forms and
-// replays it on request. Runs only on origins the user enabled.
+// replays it on request. On a site the user enabled it records ('record').
+// With "suggest" on, it also runs on every other site, where it only
+// watches ('watch'): the same timeline, kept in memory and never saved,
+// until the user starts filling a long form and chooses to record the site.
+// Then everything since the page loaded is saved.
 (() => {
   // A copy left from before an extension restart is cut off: it steps aside
   // for this one. A live copy (injected twice) keeps the page.
@@ -426,14 +430,20 @@
   // saves this page's session as it is by then.
   const pausedKey = 'fs:p:' + location.origin;
   let paused = true; // until the stored value is read
-  const pauseRead = FS.isPaused(location.origin).then(
-    (p) => (paused = p),
-    () => (paused = false),
+  let mode = 'start'; // then 'record' or 'watch'
+  const pauseRead = Promise.all([FS.isPaused(location.origin), FS.sites(), FS.never(), FS.suggestOn()]).then(
+    ([p, sites, never, suggest]) => {
+      paused = p;
+      if (sites.includes(location.origin)) mode = 'record';
+      else if (suggest && !never.includes(location.origin)) mode = 'watch';
+      else teardown(); // not for this site (yet another copy, or just turned off)
+    },
+    () => teardown(),
   );
   // Locked from the popup while still recording: kept as it is, and what
   // follows goes to a copy. Followed here so a save needs no lookup first.
   let locked = false;
-  const announce = () => chrome.runtime.sendMessage({ fs: 'active', paused }).catch(() => {}); // the icon's badge
+  const announce = () => mode === 'record' && chrome.runtime.sendMessage({ fs: 'active', paused }).catch(() => {}); // the icon's badge
   function onStorage(changes, area) {
     if (area !== 'local') return;
     if (FS.META + session.id in changes) locked = Boolean(changes[FS.META + session.id].newValue?.locked);
@@ -453,7 +463,7 @@
     clearTimeout(saveTimer);
     if (stopped) return;
     if (!alive()) return teardown();
-    if (paused) return; // also while the pause is not read yet
+    if (paused || mode !== 'record') return; // also while not read yet
     if (!session.events.some((e) => e.t === 'set')) return; // nothing typed yet
     if (locked) {
       session.copyOf = session.id;
@@ -470,6 +480,7 @@
 
   const listeners = [
     ['input', scanSoon],
+    ['input', maybeSuggest],
     ['change', scanSoon],
     ['change', onFileChange],
     ['keyup', scanSoon],
@@ -516,6 +527,49 @@
   }
   window.__formstashAlive = alive;
   window.__formstashStop = teardown;
+
+  // ---------------------------------------------------------------- suggest
+
+  // Watching: when the user starts typing in a long form, offer to record
+  // the site. Asked once per page.
+  const LONG_FORM = 6; // visible fields in the form, or the page if formless
+  let suggested = false;
+
+  function maybeSuggest(e) {
+    if (mode !== 'watch' || suggested || !e.isTrusted || !(e.target instanceof Element)) return;
+    const box = e.target.closest('form') || document.body;
+    let n = 0;
+    for (const f of collect().values()) if (box.contains(f.els[0]) && visible(f.els[0])) n++;
+    if (n < LONG_FORM) return;
+    suggested = true;
+    ui.show(`This page has a long form. Save what you type on ${location.host}?`, [
+      {
+        label: 'Record this site',
+        on: async () => {
+          await FS.setSite(location.origin, true);
+          startRecording();
+        },
+      },
+      { label: 'Not now', on: ui.hide },
+      {
+        label: 'Never on this site',
+        on: async () => {
+          await FS.setNever(location.origin, true);
+          teardown();
+        },
+      },
+    ]);
+  }
+
+  // From watching to recording: the timeline so far is saved at once.
+  function startRecording() {
+    if (mode === 'record' || stopped) return;
+    mode = 'record';
+    announce();
+    saveNow();
+    ui.show('Recording this site. What you typed so far is saved.', [{ label: 'Close', on: ui.hide }]);
+    setTimeout(ui.hide, 4000);
+  }
 
   // ---------------------------------------------------------------- restore
 
@@ -951,6 +1005,8 @@
   // Offer the sessions saved for this page, e.g. after a reload: the newest
   // preselected, any other one a pick away, bookmarks listed first.
   async function offer() {
+    await pauseRead;
+    if (mode !== 'record') return;
     const saved = (await FS.list(location.origin)).filter(
       (s) => s.path === location.pathname && s.id !== session.id && FS.fieldCount(s),
     );
@@ -1020,7 +1076,13 @@
   }
 
   function onMessage(msg, _sender, reply) {
-    if (msg?.fs === 'ping') reply({ ok: true, paused });
+    if (msg?.fs === 'ping') reply({ ok: true, paused, mode });
+    if (msg?.fs === 'site-on') startRecording();
+    if (msg?.fs === 'site-off' || (msg?.fs === 'suggest-off' && mode === 'watch')) {
+      saveNow(); // keep what was recorded so far (nothing, if only watching)
+      teardown();
+      reply({ stopped: true });
+    }
     if (msg?.fs === 'current') reply({ id: session.id });
     // Access was removed: stop unless something still granted covers us.
     if (msg?.fs === 'disabled' && !(msg.remaining || []).some((p) => covers(p, location.href))) {

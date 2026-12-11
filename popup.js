@@ -1,4 +1,4 @@
-import { el, button, sessionItem, deleteAllHeading } from './ui.js';
+import { el, button, sessionItem, deleteAllHeading, enableSite, disableSite } from './ui.js';
 
 const $ = (s) => document.querySelector(s);
 // `?tab=<id>` aims the popup at another tab, for tests opening it as a page.
@@ -10,7 +10,6 @@ try {
   const url = new URL(tab.url);
   if (url.protocol === 'http:' || url.protocol === 'https:') origin = url.origin;
 } catch {}
-const pattern = origin + '/*';
 
 function note(text) {
   $('#note').hidden = !text;
@@ -58,7 +57,7 @@ async function render() {
   }
   $('#host').textContent = new URL(origin).host;
 
-  const enabled = await chrome.permissions.contains({ origins: [pattern] });
+  const enabled = await FS.enabled(origin);
   const toggle = $('#toggle');
   toggle.hidden = false;
   toggle.textContent = enabled ? 'Disable' : 'Enable on this site';
@@ -79,8 +78,8 @@ async function render() {
   pause.hidden = !enabled || paused;
   $('#resume').onclick = pause.onclick;
   toggle.onclick = async () => {
-    if (enabled) await chrome.permissions.remove({ origins: [pattern] });
-    else await chrome.permissions.request({ origins: [pattern] });
+    if (enabled) await disableSite(origin);
+    else await enableSite(origin);
     render();
   };
 

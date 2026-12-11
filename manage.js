@@ -1,6 +1,6 @@
 // Every saved session, grouped by site: check what is saved, bookmark, lock,
 // delete, or open the page and restore it there.
-import { el, button, sessionItem, deleteAllHeading } from './ui.js';
+import { el, button, sessionItem, deleteAllHeading, enableSite } from './ui.js';
 
 const $ = (s) => document.querySelector(s);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -35,8 +35,7 @@ async function liveIds(origins) {
 }
 
 async function siteSection(origin, sessions, live) {
-  const pattern = origin + '/*';
-  const enabled = await chrome.permissions.contains({ origins: [pattern] });
+  const enabled = await FS.enabled(origin);
   const paused = enabled && (await FS.isPaused(origin));
   const state = !enabled ? ['off', 'Not enabled'] : paused ? ['paused', 'Paused'] : ['on', 'Recording'];
 
@@ -48,7 +47,7 @@ async function siteSection(origin, sessions, live) {
       button(
         'Enable',
         async () => {
-          await chrome.permissions.request({ origins: [pattern] });
+          await enableSite(origin);
           render();
         },
         { className: 'small primary', title: 'Enable formstash on this site, to restore its sessions' },
@@ -83,7 +82,38 @@ function render() {
   return (rendering = rendering.then(draw, draw));
 }
 
+// Suggest mode: on, it asks Chrome for access to all sites; off, it gives
+// that access back (the sites enabled one by one keep theirs).
+const ALL_SITES = ['http://*/*', 'https://*/*'];
+$('#suggest').onchange = async (e) => {
+  if (e.target.checked) {
+    await FS.setSuggest(true); // first, so the new access finds it on
+    if (!(await chrome.permissions.request({ origins: ALL_SITES }))) await FS.setSuggest(false);
+  } else {
+    await FS.setSuggest(false);
+    await chrome.permissions.remove({ origins: ALL_SITES }).catch(() => {});
+  }
+  render();
+};
+
+async function drawSettings() {
+  $('#suggest').checked = await FS.suggestOn();
+  const never = await FS.never();
+  $('#never').replaceChildren(
+    ...(never.length ? [el('span', {}, 'Never suggested on:')] : []),
+    ...never.map((o) =>
+      el(
+        'span',
+        { className: 'chip' },
+        new URL(o).host,
+        button('✕', () => FS.setNever(o, false).then(render), { className: 'icon', title: 'Suggest on this site again' }),
+      ),
+    ),
+  );
+}
+
 async function draw() {
+  await drawSettings();
   const sessions = await FS.list();
   const byOrigin = new Map();
   for (const s of sessions) {

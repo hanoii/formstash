@@ -42,17 +42,66 @@ var FS = {
     return (await chrome.storage.local.get(key))[key] || {};
   },
 
-  // One change at a time, so a name typed while the star is clicked does
-  // not undo the star.
-  _metaQueue: Promise.resolve(),
+  // Read-modify-write changes one at a time, so a name typed while the star
+  // is clicked does not undo the star.
+  _queue: Promise.resolve(),
+  queued(fn) {
+    const run = FS._queue.then(fn);
+    FS._queue = run.catch(() => {});
+    return run;
+  },
+
   setMeta(id, patch) {
-    const run = FS._metaQueue.then(async () => {
+    return FS.queued(async () => {
       const meta = { ...(await FS.getMeta(id)), ...patch };
       await chrome.storage.local.set({ [FS.META + id]: meta });
       return meta;
     });
-    FS._metaQueue = run.catch(() => {});
-    return run;
+  },
+
+  // ------------------------------------------------------------ sites
+
+  // The sites the user enabled, as origins. Recording needs both: the site
+  // in this list and Chrome's access to it. With "suggest" on, formstash has
+  // access to every site but records only on these.
+  SITES: 'fs:sites',
+  NEVER: 'fs:never', // sites where suggesting was turned down for good
+  SUGGEST: 'fs:suggest',
+
+  async list_(key) {
+    return (await chrome.storage.local.get(key))[key] || [];
+  },
+  sites: () => FS.list_(FS.SITES),
+  never: () => FS.list_(FS.NEVER),
+
+  _toggle(key, origin, on) {
+    return FS.queued(async () => {
+      const list = (await FS.list_(key)).filter((o) => o !== origin);
+      if (on) list.push(origin);
+      await chrome.storage.local.set({ [key]: list });
+    });
+  },
+  async setSite(origin, on) {
+    if (on) await FS._toggle(FS.NEVER, origin, false);
+    return FS._toggle(FS.SITES, origin, on);
+  },
+  setNever: (origin, on) => FS._toggle(FS.NEVER, origin, on),
+
+  async suggestOn() {
+    return Boolean((await chrome.storage.local.get(FS.SUGGEST))[FS.SUGGEST]);
+  },
+  setSuggest: (on) => chrome.storage.local.set({ [FS.SUGGEST]: Boolean(on) }),
+
+  // Recording here: enabled by the user, and Chrome lets formstash in.
+  // Extension pages only (content scripts have no permissions API).
+  async enabled(origin) {
+    return (await FS.sites()).includes(origin) && chrome.permissions.contains({ origins: [origin + '/*'] });
+  },
+
+  // A granted pattern naming one site (`https://example.com/*`) as an origin.
+  originOf(pattern) {
+    const m = /^(https?:\/\/[^*/]+)\/\*$/.exec(pattern);
+    return m ? m[1] : null;
   },
 
   // ------------------------------------------------------------ files

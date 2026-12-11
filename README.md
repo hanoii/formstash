@@ -42,6 +42,16 @@ The popup lists the sessions saved for the current site. The one the open page i
 
 Every session has the same bookmark, lock, copy and delete controls. **Fields and steps** shows what it holds: each field by its label with the saved value, then the clicks a restore replays, with a mark on the ones that sent data. **Open and restore** opens the session's page in a new tab and restores it there. On a site that is not enabled, click **Enable** first.
 
+### Suggest recording on long forms
+
+Turn this on at the top of the **All saved sessions** page if you'd rather not enable sites ahead of time. formstash then asks Chrome for access to all sites. On a site you haven't enabled, it only watches, keeping what you do in memory and saving nothing. When you start typing in a form with many fields, it asks whether to save what you type there:
+
+- **Record this site** enables the site and saves everything from the moment the page loaded, the clicks you made included.
+- **Not now** hides the question for this page.
+- **Never on this site** stops asking there. The sessions page lists those sites, and you can undo it from there.
+
+Turning it off gives back the access to all sites. Sites you enabled one by one keep theirs.
+
 ## How it works
 
 **Recording.** formstash keeps a timeline of what you did: the values of fields, and your clicks on buttons and links. The clicks matter because they are what builds a dynamic form: a "+" that adds a row, a "Next" that opens the next step. Fields are checked on a timer as well as on input events, so values set by widgets (select2, date pickers, masks) are caught too. Each field is identified by its id, else by its name and position, else by its place in the page, so it can be found again after a reload.

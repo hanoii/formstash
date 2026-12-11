@@ -9,6 +9,10 @@ const assert = require('assert/strict');
 
 const PORT = 8765;
 const ORIGIN = `http://localhost:${PORT}`;
+// Two more sites formstash may run on but that are not enabled, for the
+// suggest mode (standing in for "all sites").
+const OTHER = `http://127.0.0.1:${PORT}`;
+const THIRD = `http://localhost:${PORT + 1}`;
 let saves = 0;
 
 const server = http.createServer((req, res) => {
@@ -42,13 +46,15 @@ function extensionCopy() {
   const content = path.join(dir, 'content.js');
   fs.writeFileSync(content, fs.readFileSync(content, 'utf8').replace("mode: 'closed'", "mode: 'open'"));
   const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json')));
-  manifest.host_permissions = [ORIGIN + '/*'];
+  manifest.host_permissions = [ORIGIN, OTHER, THIRD].map((o) => o + '/*');
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
   return dir;
 }
 
 (async () => {
   await new Promise((r) => server.listen(PORT, r));
+  const third = http.createServer((req, res) => server.emit('request', req, res));
+  await new Promise((r) => third.listen(PORT + 1, r));
   const ext = extensionCopy();
   const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'formstash-profile-')), {
     executablePath: process.env.CHROME || undefined,
@@ -57,6 +63,12 @@ function extensionCopy() {
   });
   try {
     if (!ctx.serviceWorkers().length) await ctx.waitForEvent('serviceworker');
+    // Only the main test site is enabled; the others are for suggest mode.
+    const sw0 = ctx.serviceWorkers()[0];
+    for (let i = 0; i < 50 && !(await sw0.evaluate(async () => 'fs:sites' in (await chrome.storage.local.get('fs:sites')))); i++) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    await sw0.evaluate((o) => chrome.storage.local.set({ 'fs:sites': [o] }), ORIGIN);
     await new Promise((r) => setTimeout(r, 500));
     const page = ctx.pages()[0] || (await ctx.newPage());
     await page.goto(ORIGIN);
@@ -365,6 +377,52 @@ function extensionCopy() {
     await more.getByRole('button', { name: 'Cancel' }).click();
     console.log('ok: a session from another page asks first');
 
+    // Suggest mode: on a site not enabled, formstash only watches, in memory,
+    // and offers to record when the user starts filling a long form.
+    await sw.evaluate(() => chrome.storage.local.set({ 'fs:suggest': true }));
+    await new Promise((r) => setTimeout(r, 800));
+    const fromSite = async (o) => (await sessions()).filter((x) => x.origin === o);
+    const sug = await ctx.newPage();
+    await sug.goto(OTHER + '/more'); // a short form: no suggestion
+    await sug.waitForTimeout(800);
+    await sug.fill('#who', 'Short form');
+    await sug.waitForTimeout(1500);
+    assert.equal(await sug.getByRole('button', { name: 'Record this site' }).count(), 0, 'no suggestion on a short form');
+    await sug.goto(OTHER + '/');
+    await sug.waitForTimeout(800);
+    await sug.click('#inc'); // a click before choosing to record
+    await sug.fill('#name', 'Typed before recording');
+    const suggestion = sug.getByRole('button', { name: 'Record this site' });
+    await suggestion.waitFor({ timeout: 5000 });
+    await sug.waitForTimeout(1500);
+    assert.equal((await fromSite(OTHER)).length, 0, 'watching saves nothing');
+    await suggestion.click();
+    await sug.waitForTimeout(1000);
+    const [caught] = await fromSite(OTHER);
+    assert.equal(caught.values['id:name'].v, 'Typed before recording');
+    assert.ok(caught.events.some((e) => e.t === 'click' && e.d.text === '+'), 'the click before recording is kept');
+    assert.ok((await sw.evaluate(() => chrome.storage.local.get('fs:sites')))['fs:sites'].includes(OTHER));
+    const sugTab = await sw.evaluate(async (o) => (await chrome.tabs.query({ url: o + '/*' }))[0].id, OTHER);
+    assert.equal(await sw.evaluate((id) => tabState.get(id), sugTab), 'on');
+    console.log('ok: suggest mode watches in memory and records from page load once chosen');
+
+    // "Never on this site" stops asking there, and the sessions page lists it.
+    await sug.goto(THIRD + '/');
+    await sug.waitForTimeout(800);
+    await sug.fill('#name', 'Not here');
+    await sug.getByRole('button', { name: 'Never on this site' }).click({ timeout: 5000 });
+    await sug.reload();
+    await sug.waitForTimeout(800);
+    await sug.fill('#name', 'Still not here');
+    await sug.waitForTimeout(1500);
+    assert.equal(await sug.getByRole('button', { name: 'Record this site' }).count(), 0, 'not asked again');
+    assert.equal((await fromSite(THIRD)).length, 0);
+    await manage.reload();
+    assert.ok(await manage.locator('#suggest').isChecked());
+    await manage.getByText('Never suggested on:').waitFor();
+    assert.ok(await manage.locator('.chip', { hasText: `localhost:${PORT + 1}` }).isVisible());
+    console.log('ok: never on this site is kept and listed');
+
     // Turned off and on again, formstash comes back to tabs already open.
     const extensions = await ctx.newPage();
     await extensions.goto('chrome://extensions');
@@ -381,6 +439,7 @@ function extensionCopy() {
   } finally {
     await ctx.close();
     server.close();
+    third.close();
   }
 })().catch((err) => {
   console.error(err);

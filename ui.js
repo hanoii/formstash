@@ -9,6 +9,21 @@ export function el(tag, props = {}, ...children) {
 
 export const button = (label, onclick, props = {}) => el('button', { textContent: label, onclick, ...props });
 
+// Enable a site: Chrome's access to it (asked for if needed, so call this
+// from a click), and the site in the list.
+export async function enableSite(origin) {
+  const origins = [origin + '/*'];
+  const ok = (await chrome.permissions.contains({ origins })) || (await chrome.permissions.request({ origins }));
+  if (ok) await FS.setSite(origin, true);
+  return ok;
+}
+
+// Disable a site, and give back the access to it unless "suggest" needs it.
+export async function disableSite(origin) {
+  await FS.setSite(origin, false);
+  if (!(await FS.suggestOn())) await chrome.permissions.remove({ origins: [origin + '/*'] }).catch(() => {});
+}
+
 // One session: bookmark, name, lock, then its actions.
 //   opts.live      id of the session the open tab is recording, if any
 //   opts.restore   async function, or null to hide the button
