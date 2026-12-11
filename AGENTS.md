@@ -25,6 +25,8 @@ formstash must work on any site without knowing it. A form that does not record 
 
 Instead, work from what every page shares: the DOM, standard events, form semantics and ARIA (`role`, `aria-*`, `type`), and behave like a person would (type, Tab out, click). A library may be named in a comment only as an example of what a generic method covers. To reproduce a site's problem, copy the behavior into `test/fixture.html` in a generic form; never commit a copy of a site.
 
+A one-off for a site or library is a last resort, only once generic methods have been tried and have failed, and only with the owner's approval: propose it with what was tried and why it failed, then wait for a yes before writing it. An approved one-off lives apart from the generic code, in one place, with a comment naming the site or library, the approval and the reason, so it can be found and removed.
+
 ### Others
 
 - Restore never clicks on its own a recorded click marked `sends`. When unsure, mark it `sends`.
