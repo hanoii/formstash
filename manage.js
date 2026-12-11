@@ -34,9 +34,11 @@ async function liveIds(origins) {
   return new Set(ids.filter(Boolean));
 }
 
-async function siteSection(origin, sessions, live) {
+async function siteSection(origin, sessions, open) {
   const enabled = await FS.enabled(origin);
   const paused = enabled && (await FS.isPaused(origin));
+  // Being recorded: not while paused, when nothing is saved.
+  const live = paused ? new Set() : open;
   const state = !enabled ? ['off', 'Not enabled'] : paused ? ['paused', 'Paused'] : ['on', 'Recording'];
 
   const head = () => [
@@ -53,10 +55,16 @@ async function siteSection(origin, sessions, live) {
         { className: 'small primary', title: 'Enable formstash on this site, to restore its sessions' },
       ),
   ];
-  const h = deleteAllHeading(el('h2', { className: 'bar site' }), head, sessions, async () => {
-    await FS.removeLoose(origin);
-    render();
-  });
+  const h = deleteAllHeading(
+    el('h2', { className: 'bar site' }),
+    head,
+    sessions,
+    async () => {
+      await FS.removeLoose(origin, [...live]);
+      render();
+    },
+    live,
+  );
 
   // Bookmarks first, then newest first.
   const sorted = [...sessions].sort((a, b) => Boolean(b.meta.starred) - Boolean(a.meta.starred));

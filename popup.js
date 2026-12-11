@@ -30,11 +30,18 @@ async function liveId() {
 }
 
 // The "Recent" heading, with Delete all for the sessions listed there.
-function recentHeading(recent, titled) {
-  return deleteAllHeading(el('h2', { className: 'bar' }), () => [el('span', {}, titled ? 'Recent' : '')], recent, async () => {
-    await FS.removeLoose(origin);
-    render();
-  });
+function recentHeading(recent, titled, live) {
+  const keep = live ? [live] : [];
+  return deleteAllHeading(
+    el('h2', { className: 'bar' }),
+    () => [el('span', {}, titled ? 'Recent' : '')],
+    recent,
+    async () => {
+      await FS.removeLoose(origin, keep);
+      render();
+    },
+    new Set(keep),
+  );
 }
 
 const ctx = { note, render: () => render() };
@@ -84,7 +91,8 @@ async function render() {
   };
 
   const sessions = await FS.list(origin);
-  const live = enabled ? await liveId() : null;
+  // Being recorded: not while paused, when nothing is saved.
+  const live = enabled && !paused ? await liveId() : null;
   const starred = sessions.filter((s) => s.meta.starred);
   const recent = sessions.filter((s) => !s.meta.starred);
   const section = (heading, list) =>
@@ -93,7 +101,7 @@ async function render() {
   $('#sessions').replaceChildren(
     ...[
       section(el('h2', {}, 'Bookmarked'), starred),
-      section(recentHeading(recent, starred.length > 0), recent),
+      section(recentHeading(recent, starred.length > 0, live), recent),
     ]
       .flat()
       .filter(Boolean),

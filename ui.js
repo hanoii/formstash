@@ -92,9 +92,11 @@ export function sessionItem(s, opts, ctx) {
           await navigator.clipboard.writeText(JSON.stringify(s, null, 2));
           ctx.note('Copied.');
         }),
+        // The session a page is recording would only come back with the next
+        // keystroke (without its files): pause or disable the site first.
         button('Delete', confirmDelete, {
-          disabled: Boolean(locked),
-          title: locked ? 'Unlock it to delete it' : '',
+          disabled: Boolean(locked || live),
+          title: locked ? 'Unlock it to delete it' : live ? 'Being recorded: pause or disable the site to delete it' : '',
         }),
       ].filter(Boolean),
     );
@@ -125,9 +127,11 @@ export function sessionItem(s, opts, ctx) {
 }
 
 // A heading with "Delete all": every unlocked, unbookmarked session in
-// `list`. Asks first. `idle()` gives the heading's own content.
-export function deleteAllHeading(h, idle, list, onDelete) {
-  const loose = list.filter((s) => !s.meta.starred && !s.meta.locked).length;
+// `list`, except those being recorded (`live`, a Set of ids). Asks first.
+// `idle()` gives the heading's own content.
+export function deleteAllHeading(h, idle, list, onDelete, live = new Set()) {
+  const loose = list.filter((s) => !s.meta.starred && !s.meta.locked && !live.has(s.id)).length;
+  const kept = list.some((s) => live.has(s.id)) ? ', and so does the one being recorded' : '';
   const show = () =>
     h.replaceChildren(
       ...[
@@ -138,7 +142,7 @@ export function deleteAllHeading(h, idle, list, onDelete) {
     );
   function ask() {
     h.replaceChildren(
-      el('span', { className: 'ask' }, `Delete ${loose} session${loose > 1 ? 's' : ''}? Bookmarked and locked ones stay.`),
+      el('span', { className: 'ask' }, `Delete ${loose} session${loose > 1 ? 's' : ''}? Bookmarked and locked ones stay${kept}.`),
       button('Delete', onDelete, { className: 'small danger' }),
       button('Cancel', show, { className: 'small' }),
     );

@@ -179,6 +179,10 @@ function extensionCopy() {
       0,
       'no Restore on the session the page is recording',
     );
+    assert.ok(
+      await popup.locator('li', { hasText: 'recording now' }).getByRole('button', { name: 'Delete' }).isDisabled(),
+      'the session the page is recording cannot be deleted',
+    );
     const lockedItem = popup.locator('li.locked');
     await lockedItem.waitFor();
     assert.ok(await lockedItem.getByRole('button', { name: 'Delete' }).isDisabled());
@@ -188,7 +192,7 @@ function extensionCopy() {
     await popup.reload();
     await popup.getByRole('heading', { name: 'Bookmarked' }).waitFor();
     assert.equal(await popup.locator('li.locked input.name').inputValue(), 'TPA trip');
-    const loose = popup.locator('li:not(.locked)').first();
+    const loose = popup.locator('li:not(.locked)').filter({ hasNotText: 'recording now' }).first();
     await loose.getByRole('button', { name: 'Delete' }).click();
     await loose.getByText('Delete this session?').waitFor();
     await popup.screenshot({ path: path.join(os.tmpdir(), 'formstash-popup.png') });
@@ -219,12 +223,20 @@ function extensionCopy() {
 
     // Delete all: asks first, keeps bookmarked and locked sessions.
     await page.waitForTimeout(1500); // let the restored page save its session
+    // One more session, from a tab closed since, to lock.
+    const extra = await ctx.newPage();
+    await extra.goto(ORIGIN + '/');
+    await extra.waitForTimeout(800);
+    await extra.fill('#name', 'From a closed tab');
+    await extra.waitForTimeout(1500);
+    await extra.close();
     const all = await sessions();
-    const keepLocked = all.find((s) => s.id !== live.id);
+    const current = (await sw.evaluate((id) => chrome.tabs.sendMessage(id, { fs: 'current' }, { frameId: 0 }), tabId)).id;
+    const keepLocked = all.find((s) => s.id !== live.id && s.id !== current && s.copyOf !== live.id);
     await sw.evaluate((id) => chrome.storage.local.set({ ['fs:m:' + id]: { locked: true } }), keepLocked.id);
     await popup.reload();
     await popup.getByRole('button', { name: 'Delete all' }).click();
-    await popup.getByText(/Delete \d+ sessions?\? Bookmarked and locked ones stay\./).waitFor();
+    await popup.getByText(/Delete \d+ sessions?\? Bookmarked and locked ones stay, and so does the one being recorded\./).waitFor();
     await popup.screenshot({ path: path.join(os.tmpdir(), 'formstash-delete-all.png') });
     await popup.getByRole('button', { name: 'Cancel' }).click();
     assert.equal((await sessions()).length, all.length, 'cancel keeps them');
@@ -232,7 +244,7 @@ function extensionCopy() {
     await popup.locator('h2.bar').getByRole('button', { name: 'Delete', exact: true }).click();
     await popup.waitForTimeout(300);
     const left = (await sessions()).map((s) => s.id).sort();
-    assert.deepEqual(left, [live.id, keepLocked.id].sort(), 'only the bookmark and the locked one stay');
+    assert.deepEqual(left, [live.id, keepLocked.id, current].sort(), 'only the bookmark, the locked one and the one being recorded stay');
     // The copy made after locking shared the locked session's file.
     const lockedFile = 'fs:f:' + live.values['id:doc'].files[0].ref;
     assert.ok(await sw.evaluate(async (k) => k in (await chrome.storage.local.get(k)), lockedFile), 'a locked session keeps its file when its copy is deleted');
@@ -242,6 +254,9 @@ function extensionCopy() {
     await popup.reload();
     await popup.getByRole('button', { name: 'Pause' }).click();
     await popup.getByText('Paused on this site').waitFor();
+    // Paused, nothing is being recorded: every unlocked session can go.
+    assert.equal(await popup.getByText('recording now').count(), 0);
+    for (const b of await popup.locator('li:not(.locked)').getByRole('button', { name: 'Delete' }).all()) assert.ok(await b.isEnabled());
     assert.ok(!(await popup.locator('h2').allInnerTexts()).some((h) => /false/.test(h)), 'no stray "false" in headings');
     await popup.screenshot({ path: path.join(os.tmpdir(), 'formstash-paused.png') });
     await page.waitForTimeout(300);

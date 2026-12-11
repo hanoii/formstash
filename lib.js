@@ -179,8 +179,9 @@ var FS = {
   },
 
   // Delete every session of a site except bookmarked and locked ones.
-  async removeLoose(origin) {
-    const loose = (await FS.list(origin)).filter((s) => !s.meta.starred && !s.meta.locked);
+  // `keep`: ids of sessions being recorded, which stay too.
+  async removeLoose(origin, keep = []) {
+    const loose = (await FS.list(origin)).filter((s) => !s.meta.starred && !s.meta.locked && !keep.includes(s.id));
     await FS.drop(loose);
     return loose.length;
   },
