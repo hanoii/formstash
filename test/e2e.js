@@ -226,6 +226,9 @@ function extensionCopy() {
     await popup.waitForTimeout(300);
     const left = (await sessions()).map((s) => s.id).sort();
     assert.deepEqual(left, [live.id, keepLocked.id].sort(), 'only the bookmark and the locked one stay');
+    // The copy made after locking shared the locked session's file.
+    const lockedFile = 'fs:f:' + live.values['id:doc'].files[0].ref;
+    assert.ok(await sw.evaluate(async (k) => k in (await chrome.storage.local.get(k)), lockedFile), 'a locked session keeps its file when its copy is deleted');
     console.log('ok: delete all keeps bookmarked and locked sessions');
 
     // Pause: nothing is saved, restoring still works, Resume saves the page.
@@ -392,14 +395,19 @@ function extensionCopy() {
     await sug.waitForTimeout(800);
     await sug.click('#inc'); // a click before choosing to record
     await sug.fill('#name', 'Typed before recording');
+    const fileKeys = () => sw.evaluate(async () => Object.keys(await chrome.storage.local.get(null)).filter((k) => k.startsWith('fs:f:')));
+    const filesBefore = await fileKeys();
+    await sug.setInputFiles('#doc', { name: 'watched.txt', mimeType: 'text/plain', buffer: Buffer.from('WATCHED') });
     const suggestion = sug.getByRole('button', { name: 'Record this site' });
     await suggestion.waitFor({ timeout: 5000 });
     await sug.waitForTimeout(1500);
     assert.equal((await fromSite(OTHER)).length, 0, 'watching saves nothing');
+    assert.deepEqual(await fileKeys(), filesBefore, "watching saves no file's bytes either");
     await suggestion.click();
     await sug.waitForTimeout(1000);
     const [caught] = await fromSite(OTHER);
     assert.equal(caught.values['id:name'].v, 'Typed before recording');
+    assert.ok((await fileKeys()).includes('fs:f:' + caught.values['id:doc'].files[0].ref), 'the file picked before recording is saved with it');
     assert.ok(caught.events.some((e) => e.t === 'click' && e.d.text === '+'), 'the click before recording is kept');
     assert.ok((await sw.evaluate(() => chrome.storage.local.get('fs:sites')))['fs:sites'].includes(OTHER));
     const sugTab = await sw.evaluate(async (o) => (await chrome.tabs.query({ url: o + '/*' }))[0].id, OTHER);
@@ -417,6 +425,12 @@ function extensionCopy() {
     await sug.waitForTimeout(1500);
     assert.equal(await sug.getByRole('button', { name: 'Record this site' }).count(), 0, 'not asked again');
     assert.equal((await fromSite(THIRD)).length, 0);
+    // A change to the lists brings formstash to open tabs, but not to this one.
+    const setNever = (list) => sw.evaluate((l) => chrome.storage.local.set({ 'fs:never': l }), list);
+    await setNever([THIRD, 'http://elsewhere.invalid']);
+    await sug.waitForTimeout(3000);
+    assert.equal(await sug.evaluate(() => document.documentElement.dataset.fsHook), undefined, 'nothing is added to a tab of a site turned down');
+    await setNever([THIRD]);
     await manage.reload();
     assert.ok(await manage.locator('#suggest').isChecked());
     await manage.getByText('Never suggested on:').waitFor();

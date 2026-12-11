@@ -270,11 +270,17 @@
         r.onerror = () => reject(r.error);
         r.readAsDataURL(f);
       });
-    const stored = await Promise.all(
-      files.map(async (f) => ({ name: f.name, type: f.type, lastModified: f.lastModified, ref: await FS.putFile(await read(f)) })),
-    );
+    const data = await Promise.all(files.map(read));
+    const stored = files.map((f, i) => {
+      const ref = crypto.randomUUID();
+      heldFiles.set(FS.FILE + ref, data[i]);
+      return { name: f.name, type: f.type, lastModified: f.lastModified, ref };
+    });
     recordSet(entry[0], { files: stored }, el);
   }
+  // A picked file's bytes stay in memory until the session is saved, and are
+  // written with it: watching or paused, nothing is stored.
+  const heldFiles = new Map(); // storage key -> data URL
 
   // Clicks on buttons and links are recorded too, because they are what
   // builds dynamic parts of a form (add a row, next step). A click is marked
@@ -473,7 +479,10 @@
       session.id = crypto.randomUUID();
       locked = false;
     }
-    FS.save(session).catch((err) => console.warn('formstash: save failed', err));
+    const files = {};
+    for (const k of FS.fileKeys(session)) if (heldFiles.has(k)) files[k] = heldFiles.get(k);
+    heldFiles.clear(); // the rest were replaced by a later pick
+    FS.save(session, files).catch((err) => console.warn('formstash: save failed', err));
     if (!pruned) {
       pruned = true;
       FS.prune(session.origin).catch(() => {});
@@ -519,6 +528,7 @@
     clearTimeout(saveTimer);
     clearTimeout(scanTimer);
     clearInterval(interval);
+    heldFiles.clear();
     for (const [type, fn] of listeners) document.removeEventListener(type, fn, true);
     removeEventListener('beforeunload', leaving);
     removeEventListener('pagehide', leaving);
@@ -570,8 +580,8 @@
     mode = 'record';
     announce();
     saveNow();
-    ui.show('Recording this site. What you typed so far is saved.', [{ label: 'Close', on: ui.hide }]);
-    setTimeout(ui.hide, 4000);
+    const shown = ui.show('Recording this site. What you typed so far is saved.', [{ label: 'Close', on: ui.hide }]);
+    setTimeout(() => ui.hide(shown), 4000); // unless something else is shown by then (a restore)
   }
 
   // ---------------------------------------------------------------- restore
@@ -960,6 +970,7 @@
     let extra;
     let btns;
     let pressedAt = 0;
+    let shown = 0; // counts the messages shown
     function ensure() {
       if (host?.isConnected) return;
       host = document.createElement('formstash-ui');
@@ -1005,8 +1016,11 @@
             return b;
           }),
         );
+        return ++shown;
       },
-      hide() {
+      // `only`: hide just that message (what `show` returned), if still up.
+      hide(only) {
+        if (typeof only === 'number' && only !== shown) return;
         host?.remove();
       },
     };

@@ -52,9 +52,11 @@ const ping = (tabId) => FS.askTab(tabId, { fs: 'ping' });
 // Bring formstash to open tabs that do not have it: Chrome adds content
 // scripts only to pages loaded afterwards. A copy left over from before a
 // restart notices it is cut off within a second and steps aside.
-async function reach(patterns, wait = 0) {
-  if (!patterns.length) return;
-  const tabs = (await chrome.tabs.query({ url: patterns })).filter((t) => !t.discarded);
+async function reach({ matches, exclude }, wait = 0) {
+  if (!matches.length) return;
+  // Not to the sites turned down: nothing is added to their pages.
+  const out = (t) => exclude.some((p) => t.url?.startsWith(p.slice(0, -1)));
+  const tabs = (await chrome.tabs.query({ url: matches })).filter((t) => !t.discarded && !out(t));
   const missing = [];
   for (const t of tabs) if (!(await ping(t.id))?.ok) missing.push(t);
   if (!missing.length) return;
@@ -123,7 +125,7 @@ async function start() {
   await initSites();
   await sync();
   FS.migrateFiles().catch((err) => console.warn('formstash: moving files failed', err));
-  await reach((await scope()).matches, 1500);
+  await reach(await scope(), 1500);
 }
 start();
 
@@ -143,7 +145,7 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
   if (FS.SUGGEST in changes && !changes[FS.SUGGEST].newValue) {
     for (const tab of await chrome.tabs.query({})) chrome.tabs.sendMessage(tab.id, { fs: 'suggest-off' }, { frameId: 0 }).catch(() => {});
   }
-  await reach((await scope()).matches);
+  await reach(await scope());
 });
 
 chrome.permissions.onRemoved.addListener(async ({ origins = [] }) => {
@@ -167,7 +169,7 @@ chrome.permissions.onAdded.addListener(async ({ origins = [] }) => {
   // a site the user wants recorded.
   for (const o of origins.map(FS.originOf).filter(Boolean)) await FS.setSite(o, true);
   await sync();
-  await reach(origins);
+  await reach(await scope());
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {

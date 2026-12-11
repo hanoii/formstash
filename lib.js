@@ -12,8 +12,9 @@ var FS = {
 
   // Writes at once, without awaiting anything first: called while a page is
   // closing, a write that waits for anything never happens.
-  save(session) {
-    return chrome.storage.local.set({ [FS.PREFIX + session.id]: session });
+  // `files`: file bytes not stored yet (storage key -> data), written with it.
+  save(session, files = {}) {
+    return chrome.storage.local.set({ ...files, [FS.PREFIX + session.id]: session });
   },
 
   async get(id) {
@@ -149,24 +150,33 @@ var FS = {
 
   // ------------------------------------------------------------ deleting
 
+  // Delete sessions, but not the files that a session left behind still
+  // holds: a locked session and the copy made from it share theirs.
+  async drop(gone) {
+    if (!gone.length) return;
+    const ids = new Set(gone.map((s) => s.id));
+    const held = new Set((await FS.list()).filter((s) => !ids.has(s.id)).flatMap(FS.fileKeys));
+    await chrome.storage.local.remove(gone.flatMap(FS.keysOf).filter((k) => !held.has(k)));
+  },
+
   async remove(id) {
     if ((await FS.getMeta(id)).locked) throw new Error('This session is locked. Unlock it to delete it.');
     const s = await FS.get(id);
-    await chrome.storage.local.remove(s ? FS.keysOf(s) : [FS.PREFIX + id, FS.META + id]);
+    if (s) await FS.drop([s]);
+    else await chrome.storage.local.remove([FS.PREFIX + id, FS.META + id]);
   },
 
   // Delete every session of a site except bookmarked and locked ones.
   async removeLoose(origin) {
     const loose = (await FS.list(origin)).filter((s) => !s.meta.starred && !s.meta.locked);
-    await chrome.storage.local.remove(loose.flatMap(FS.keysOf));
+    await FS.drop(loose);
     return loose.length;
   },
 
   // Bookmarked and locked sessions are never pruned.
   async prune(origin) {
     const loose = (await FS.list(origin)).filter((s) => !s.meta.starred && !s.meta.locked);
-    const old = loose.slice(FS.KEEP).flatMap(FS.keysOf);
-    if (old.length) await chrome.storage.local.remove(old);
+    await FS.drop(loose.slice(FS.KEEP));
   },
 
   // A paused site saves nothing; restoring still works. Stored per origin.
