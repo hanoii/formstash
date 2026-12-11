@@ -4,6 +4,15 @@
 
 formstash is a Chrome extension that saves what you type into web forms and puts it back after a reload, a crash, or a submit that failed. It handles forms with several steps and forms that grow as you fill them. It works on any form without site-specific code, runs only on the sites you enable, and keeps everything in your browser.
 
+## What is never stored
+
+Password fields, also once a "show password" button reveals them, and fields named like one (`password`, `pwd`, `senha`). Hidden fields. Card fields (`autocomplete="cc-*"`, or names like `cvv` or `cardNumber`). For a click that sent data, only the request's method and site are kept, never its address.
+
+> [!WARNING]
+> Keeping passwords out is a best effort, not a guarantee. Some "show password" buttons replace the field with a new one; formstash catches that when the new field shares the old one's name or id, or holds what you typed as the password, but a page could still slip one past it. Saved sessions are plain data in your browser's extension storage. On a shared computer, or for passwords that matter, pause or disable formstash on that site.
+
+Nothing is sent anywhere.
+
 ## Install
 
 No build step: Chrome 111 or newer (or Brave) loads this folder as it is.
@@ -37,15 +46,6 @@ Turning it off gives back the access to all sites and asks Chrome to keep access
 formstash records a timeline: field values and your clicks on buttons and links, since clicks are what add rows or open the next step. Restoring replays it, waiting for each field or button to exist and for the page to settle between steps. Each field is filled the gentlest way first (typing as a person would, then leaving with Tab), and a stronger method is tried only if the value didn't stick.
 
 **Clicks that sent your data are never replayed on their own.** A small script watches what the page sends. A click is marked as sending if it submitted a form, left the page, or started a request containing something you typed. Buttons that read like a last step (pay, submit, send, confirm, save) count too, and so does any click formstash can't judge. A restore stops at those clicks and highlights the button: click it yourself, or choose **Click it for me**, **Continue** or **Stop**.
-
-## What is never stored
-
-Password fields, also once a "show password" button reveals them, and fields named like one (`password`, `pwd`, `senha`). Hidden fields. Card fields (`autocomplete="cc-*"`, or names like `cvv` or `cardNumber`). For a click that sent data, only the request's method and site are kept, never its address.
-
-> [!WARNING]
-> Keeping passwords out is a best effort, not a guarantee. Some "show password" buttons replace the field with a new one; formstash catches that when the new field shares the old one's name or id, or holds what you typed as the password, but a page could still slip one past it. Saved sessions are plain data in your browser's extension storage. On a shared computer, or for passwords that matter, pause or disable formstash on that site.
-
-Nothing is sent anywhere.
 
 ## Limits
 
