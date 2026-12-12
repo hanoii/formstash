@@ -54,7 +54,6 @@ formstash records a timeline: field values and your clicks on buttons and links,
 - A click that sends data only after a pause, or values under 3 characters, are not recognized as sending.
 - Files are kept up to 10 MB per field.
 - Captchas are left to you.
-- The banner's buttons work only while it is fully visible. A page element covering it, or a page-wide filter (some dark-mode extensions add one), keeps them disabled.
 
 ## Development
 
