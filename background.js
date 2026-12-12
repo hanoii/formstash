@@ -152,21 +152,34 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
   await reach(await scope());
 });
 
-chrome.permissions.onRemoved.addListener(async ({ origins = [] }) => {
-  // Access to all sites taken away: no more suggesting.
+// Stop recording in open tabs no longer covered, without reloading them.
+// Each tab checks itself against what is still granted: access may have
+// come from a wider grant (a wildcard, all sites) than its own site.
+async function stopUncovered() {
   const { origins: remaining = [] } = await chrome.permissions.getAll();
-  if (!remaining.some((o) => !FS.originOf(o)) && (await FS.suggestOn())) await FS.setSuggest(false);
-  await sync();
-  // Stop recording in open tabs no longer covered, without reloading them.
-  // Each tab checks itself against what is still granted: access may have
-  // come from a wider grant (a wildcard, all sites) than its own site.
-  if (!origins.length) return;
   for (const tab of await chrome.tabs.query({})) {
     chrome.tabs
       .sendMessage(tab.id, { fs: 'disabled', remaining })
       .then((res) => res?.stopped && setState(tab.id, false))
       .catch(() => {});
   }
+}
+
+chrome.permissions.onRemoved.addListener(async ({ origins = [] }) => {
+  // Access to all sites taken away: no more suggesting.
+  const { origins: remaining = [] } = await chrome.permissions.getAll();
+  if (!remaining.some((o) => !FS.originOf(o)) && (await FS.suggestOn())) await FS.setSuggest(false);
+  await sync();
+  if (!origins.length) return;
+  // Suggest mode turned off: the enabled sites' access is being asked back,
+  // so their tabs are checked once Chrome has asked (below). A flag left by
+  // a page closed mid-question is ignored after two minutes.
+  const { [FS.REGRANT]: since } = await chrome.storage.session.get(FS.REGRANT);
+  if (since && Date.now() - since < 120000) return;
+  stopUncovered();
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'session' && FS.REGRANT in changes && !changes[FS.REGRANT].newValue) stopUncovered();
 });
 chrome.permissions.onAdded.addListener(async ({ origins = [] }) => {
   // A site granted one by one (the popup, or Chrome's site access menu) is

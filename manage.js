@@ -103,9 +103,17 @@ $('#suggest').onchange = async (e) => {
     if (!(await chrome.permissions.request({ origins: ALL_SITES }))) await FS.setSuggest(false);
   } else {
     await FS.setSuggest(false);
-    await chrome.permissions.remove({ origins: ALL_SITES }).catch(() => {});
     const want = enabledSites.map((o) => o + '/*');
-    const kept = want.length && (await chrome.permissions.request({ origins: want }).catch(() => false));
+    // While Chrome asks, open tabs of the enabled sites keep recording; the
+    // background stops them afterwards if their access did not come back.
+    if (want.length) await chrome.storage.session.set({ [FS.REGRANT]: Date.now() });
+    let kept = false;
+    try {
+      await chrome.permissions.remove({ origins: ALL_SITES }).catch(() => {});
+      kept = want.length && (await chrome.permissions.request({ origins: want }).catch(() => false));
+    } finally {
+      if (want.length) await chrome.storage.session.remove(FS.REGRANT);
+    }
     // Sites disabled while suggest was on still hold their own access.
     const { origins = [] } = await chrome.permissions.getAll();
     const stale = origins.filter((p) => FS.originOf(p) && !want.includes(p));

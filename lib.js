@@ -68,6 +68,7 @@ var FS = {
   SITES: 'fs:sites',
   NEVER: 'fs:never', // sites where suggesting was turned down for good
   SUGGEST: 'fs:suggest',
+  REGRANT: 'fs:regranting', // storage.session: access is being asked back
 
   async list_(key) {
     return (await chrome.storage.local.get(key))[key] || [];
