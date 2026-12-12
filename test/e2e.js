@@ -447,6 +447,14 @@ function extensionCopy() {
     await more.evaluate(() => document.querySelector('formstash-ui').shadowRoot.querySelector('button').click());
     await more.waitForTimeout(1000);
     assert.equal(await more.inputValue('#who'), '', 'a script click on the banner does nothing');
+    // Faded by the page, the banner's buttons do not work until it is shown again.
+    const bannerHost = more.locator('formstash-ui');
+    await bannerHost.evaluate((h) => (h.style.opacity = '0.05'));
+    await more.waitForTimeout(800);
+    assert.ok(await banner.isDisabled(), 'a faded banner cannot be clicked');
+    await bannerHost.evaluate((h) => (h.style.opacity = ''));
+    await more.waitForTimeout(800);
+    assert.ok(await banner.isEnabled(), 'shown again, it can');
     await banner.dblclick();
     await more.getByText(/Restore finished/).waitFor({ timeout: 20000 });
     assert.equal(await more.textContent('#n'), '1', 'restored once, not twice');

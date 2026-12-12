@@ -1063,8 +1063,21 @@
     let btns;
     let pressedAt = 0;
     let shown = 0; // counts the messages shown
+    // The buttons work only once Chrome reports the banner fully visible
+    // (not covered, faded or distorted by the page) for a moment: a page
+    // cannot hide it under a click meant for something else. Where Chrome
+    // cannot tell, they work as soon as shown.
+    const CAN_TELL = 'isVisible' in IntersectionObserverEntry.prototype;
+    let ready = !CAN_TELL;
+    let readyTimer;
+    let watcher;
+    const setReady = (on) => {
+      ready = on;
+      btns?.querySelectorAll('button').forEach((b) => (b.disabled = !on));
+    };
     function ensure() {
       if (host?.isConnected) return;
+      watcher?.disconnect();
       host = document.createElement('formstash-ui');
       // Closed, and only real clicks count: the page's scripts can neither
       // read the banner (session names) nor press its buttons.
@@ -1079,6 +1092,7 @@
           button { font: inherit; border: 0; border-radius: 6px; padding: 4px 10px; cursor: pointer;
             background: #334155; color: inherit; }
           button:first-child { background: #f59e0b; color: #1e293b; }
+          button:disabled { opacity: .6; cursor: default; }
           select { font: inherit; width: 100%; margin-top: 8px; padding: 4px 6px; border-radius: 6px;
             border: 1px solid #475569; background: #0f172a; color: inherit; }
         </style>
@@ -1087,6 +1101,18 @@
       extra = shadow.querySelector('.extra');
       btns = shadow.querySelector('.btns');
       root.appendChild(host); // outside <body>, so settle() does not see it change
+      if (CAN_TELL) {
+        ready = false;
+        watcher = new IntersectionObserver(
+          ([e]) => {
+            clearTimeout(readyTimer);
+            if (e.isVisible) readyTimer = setTimeout(() => setReady(true), 400);
+            else setReady(false);
+          },
+          { trackVisibility: true, delay: 100 },
+        );
+        watcher.observe(shadow.querySelector('.box'));
+      }
     }
     return {
       // `more`: an optional element shown between the message and the buttons.
@@ -1098,10 +1124,11 @@
           ...buttons.filter(Boolean).map(({ label, on }) => {
             const b = document.createElement('button');
             b.textContent = label;
+            b.disabled = !ready;
             // The second click of a double click was meant for the button
             // pressed first (on Restore, it would otherwise land on Stop).
             b.addEventListener('click', (e) => {
-              if (!e.isTrusted || Date.now() - pressedAt < 500) return;
+              if (!e.isTrusted || !ready || Date.now() - pressedAt < 500) return;
               pressedAt = Date.now();
               on();
             });
@@ -1113,6 +1140,8 @@
       // `only`: hide just that message (what `show` returned), if still up.
       hide(only) {
         if (typeof only === 'number' && only !== shown) return;
+        watcher?.disconnect();
+        clearTimeout(readyTimer);
         host?.remove();
       },
     };
